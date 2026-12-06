@@ -54,21 +54,23 @@ export const CabecalhoApp: React.FC = () => {
           <p className="text-[10.5px] text-white/60 truncate mt-px">Época {epoca}</p>
         </div>
 
-        {/* Botão de alternância do Modo Simples no cabeçalho */}
-        <button
-          type="button"
-          onClick={() => { triggerHaptic('selection'); alternarModoSimples() }}
-          title={modoSimples ? 'Modo Simples (Ativo) - Toca para voltar ao menu completo' : 'Toca para ativar o Modo Simples'}
-          aria-label={`Modo Simples: ${modoSimples ? 'ativado' : 'desativado'}`}
-          className={`h-9 px-2.5 rounded-full flex items-center gap-1.5 font-display font-black text-[11px] transition-all cursor-pointer border ${
-            modoSimples
-              ? 'bg-csc-gold text-csc-tinta border-csc-gold shadow-[0_0_12px_rgba(227,192,77,0.5)]'
-              : 'bg-white/10 text-white border-white/20 hover:bg-white/20'
-          }`}
-        >
-          <Sparkles size={14} className={modoSimples ? 'text-csc-tinta' : 'text-csc-gold'} />
-          <span>{modoSimples ? 'Simples' : 'Modo'}</span>
-        </button>
+        {/* Liga-se o Modo Simples no interruptor da Home; aqui só aparece
+            com ele ligado, para se sair de qualquer ecrã — sem a barra de
+            baixo, é a única saída. Sempre à vista, com o rótulo "Modo" ao
+            lado, a 390px e com o € no canto cortava o nome do clube ("CSC
+            Vetera…", cabecalho.spec.ts) e era uma segunda porta para o
+            interruptor da Home. */}
+        {modoSimples && (
+          <button
+            type="button"
+            onClick={() => { triggerHaptic('selection'); alternarModoSimples() }}
+            title="Modo Simples ativo — toca para voltar ao menu completo"
+            aria-label="Sair do Modo Simples"
+            className="alvo-toque w-9 h-9 flex-none rounded-full flex items-center justify-center bg-csc-gold text-csc-tinta cursor-pointer"
+          >
+            <Sparkles size={16} />
+          </button>
+        )}
 
         {!semFicha && <SinalPagamentos />}
         {!semFicha && <PastilhaEstado />}
