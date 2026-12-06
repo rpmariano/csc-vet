@@ -19,8 +19,10 @@
 # Emergência (só o utilizador decide): git push --no-verify
 # =============================================================================
 
-RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'
-CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
+# O carácter ESC verdadeiro: o `echo` do sh do Git não interpreta "\033".
+E=$(printf '\033')
+RED="$E[0;31m"; GREEN="$E[0;32m"; YELLOW="$E[1;33m"; BLUE="$E[0;34m"
+CYAN="$E[0;36m"; BOLD="$E[1m"; NC="$E[0m"
 
 echo ""
 echo "${CYAN}${BOLD}⚽ CSC Veteranos — portão antes do push${NC}"
