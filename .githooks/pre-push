@@ -168,16 +168,21 @@ ${DIFF_TEXT}"
       printf '%s\n' "$AI_OUTPUT" | head -3
       aviso "revisão por IA não correu"
     else
-      printf '%s\n' "$AI_OUTPUT" | grep -v "^VEREDITO:" || true
-      AI_LINE=$(printf '%s\n' "$AI_OUTPUT" | grep "^VEREDITO:" | tail -1)
+      # A linha do veredito, mesmo que venha em markdown (`**VEREDITO:**`).
+      printf '%s\n' "$AI_OUTPUT" | sed 's/\*//g' | grep -v "^ *VEREDITO:" || true
+      AI_LINE=$(printf '%s\n' "$AI_OUTPUT" | sed 's/\*//g; s/^ *//' | grep "^VEREDITO:" | tail -1)
       echo "${BOLD}   ${AI_LINE:-VEREDITO: (sem veredito)}${NC}"
-      # `case` e não `grep -q "🔴"`: com o locale em UTF-8 (o do git push), o
-      # grep do Git for Windows não encontra o emoji, e um 🔴 da IA passava
-      # por 🟢 sem bloquear nada (apanhado no primeiro push a dev, 2026-12-06).
-      case "$AI_LINE" in
-        "")       aviso "revisão por IA sem veredito" ;;
-        *"🔴"*)   falha "revisão por IA: $AI_LINE" ;;
-        *"🟡"*)   aviso "revisão por IA: $AI_LINE" ;;
+      # Conta só o emoji logo a seguir a "VEREDITO:" — o motivo pode citar
+      # outro ("um 🔴 volta a bloquear") e isso bloqueou um push 🟢 por engano.
+      # E `case`, não `grep -q "🔴"`: com o locale em UTF-8 (o do git push) o
+      # grep do Git for Windows não encontra o emoji, e um 🔴 passava por 🟢.
+      VEREDITO_IA=${AI_LINE#VEREDITO:}
+      VEREDITO_IA=${VEREDITO_IA#"${VEREDITO_IA%%[! ]*}"}
+      case "$VEREDITO_IA" in
+        "🔴"*) falha "revisão por IA: $AI_LINE" ;;
+        "🟡"*) aviso "revisão por IA: $AI_LINE" ;;
+        "🟢"*) ;;
+        *)     aviso "revisão por IA sem veredito legível" ;;
       esac
     fi
   fi
