@@ -271,6 +271,7 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
           m5: { match_id: 'm5', match_number: 5, matchday: 2, round_label: 'Quartos de Final', home_placeholder: null, away_placeholder: null, location: 'Malveira da Serra', match_date: '2026-12-06', match_time: '17H00' },
           m6: { match_id: 'm6', match_number: 6, matchday: 3, round_label: 'Meias Finais', home_placeholder: 'VENCEDOR JOGO 2', away_placeholder: 'VENCEDOR JOGO 3', location: null, match_date: '2026-12-13', match_time: null },
           m7: { match_id: 'm7', match_number: 7, matchday: 3, round_label: 'Meias Finais', home_placeholder: 'VENCEDOR JOGO 5', away_placeholder: 'VENCEDOR JOGO 4', location: null, match_date: '2026-12-13', match_time: null },
+          m9: { match_id: 'm9', match_number: 9, matchday: 3, round_label: 'Meias Finais', home_placeholder: null, away_placeholder: null, location: 'Cascais', match_date: '2026-12-13', match_time: '15H00' },
           m8: { match_id: 'm8', match_number: 8, matchday: 4, round_label: 'Final', home_placeholder: 'VENCEDOR JOGO 6', away_placeholder: 'VENCEDOR JOGO 7', location: null, match_date: '2026-12-20', match_time: null },
         },
       },
@@ -289,12 +290,14 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
     ],
     tournament_matches: [
       { id: 'm1', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 1, match_date: '2026-11-29', home_team_id: 'tt-carc', away_team_id: 'tt-c32', status: 'scheduled', home_score: null, away_score: null },
-      { id: 'm2', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-csc', away_team_id: 'tt-tir', status: 'scheduled', home_score: null, away_score: null },
+      { id: 'm2', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-csc', away_team_id: 'tt-tir', status: 'finished', home_score: 2, away_score: 0 },
       { id: 'm3', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-malv', away_team_id: 'tt-est', status: 'scheduled', home_score: null, away_score: null },
       { id: 'm4', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-tor', away_team_id: null, status: 'scheduled', home_score: null, away_score: null },
       { id: 'm5', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-zamb', away_team_id: 'tt-lcas', status: 'scheduled', home_score: null, away_score: null },
       { id: 'm6', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 3, match_date: '2026-12-13', home_team_id: null, away_team_id: null, status: 'scheduled', home_score: null, away_score: null },
       { id: 'm7', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 3, match_date: '2026-12-13', home_team_id: null, away_team_id: null, status: 'scheduled', home_score: null, away_score: null },
+      // Criado à mão, por cima do Jogo 6 — o caso de produção a 2026-12-06.
+      { id: 'm9', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 3, match_date: '2026-12-13', home_team_id: 'tt-csc', away_team_id: 'tt-est', status: 'scheduled', home_score: null, away_score: null },
       { id: 'm8', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 4, match_date: '2026-12-20', home_team_id: null, away_team_id: null, status: 'scheduled', home_score: null, away_score: null },
     ],
   }
@@ -337,4 +340,27 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
   await expect(page.getByText('(4-3 gp)')).toBeVisible()
   await fase('Quartos de Final').click()
   await expect(page.getByText('(VENCEDOR JOGO 1)')).toBeVisible()
+
+  // 4. O clube aparece como "Cascais", como os adversários pelo nome curto — e
+  //    não pelo nome por extenso dos Dados do clube, que não se reconhecia como
+  //    o vencedor do Jogo 2 nas Meias Finais.
+  //    O Jogo 2 (Cascais 2-0 Tires) vem já lançado nos dados — é jogo nosso, e
+  //    o resultado de um jogo nosso escreve-se na ficha, não no quadro.
+  await expect(page.getByText('Cascais', { exact: true }).first()).toBeVisible()
+  await fase('Meias Finais').click()
+  await expect(page.getByText('(VENCEDOR JOGO 2)')).toBeVisible()
+  await expect(page.getByText('Cascais', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Grupo Dramático e Sportivo de Cascais')).toHaveCount(0)
+  // O Jogo 6, resolvido, e o Jogo 9, posto à mão (mais o local do 9).
+  await expect(page.getByText('Cascais', { exact: true })).toHaveCount(3)
+
+  // 5. Um jogo nosso sem ficha, criado à mão, elimina-se do quadro; um jogo
+  //    nosso não tem lápis, e sem isto não havia como o tirar.
+  await expect(page.getByRole('button', { name: 'Editar Jogo 9' })).toHaveCount(0)
+  const apagado = page.waitForRequest(r =>
+    r.method() === 'DELETE' && r.url().includes('/tournament_matches') && r.url().includes('id=eq.m9'))
+  await page.getByRole('button', { name: 'Eliminar Jogo 9' }).click()
+  await page.getByRole('button', { name: 'Sim, eliminar jogo' }).click()
+  await apagado
+  await expect(page.getByText('Jogo eliminado.')).toBeVisible()
 })

@@ -1098,6 +1098,19 @@ export const StandingsPage = () => {
                                   <span>Agendar</span>
                                 </Link>
                               )}
+                              {/* Um jogo nosso não tem lápis — o resultado vive na
+                                  ficha —, e por isso um criado à mão por engano
+                                  (o Jogo 9, duplicado do 6) não tinha como sair.
+                                  Com ficha não: apaga-se o evento, que o leva. */}
+                              {canManage && nosso && !daFicha && (
+                                <BotaoIcone
+                                  rotulo={`Eliminar Jogo ${matchNumber}`}
+                                  icone={Trash2}
+                                  perigo
+                                  discreto
+                                  onClick={() => setMatchToDelete(m.id)}
+                                />
+                              )}
                               {canManage && !nosso && (
                                 <button
                                   type="button"

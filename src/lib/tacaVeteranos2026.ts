@@ -396,6 +396,27 @@ export function extrairEncadeamentoJogo(
  * Se o lugar depender de um jogo anterior (ex: "VENCEDOR JOGO 1") e esse jogo já tiver vencedor,
  * resolve e mostra automaticamente a equipa apurada com o seu emblema.
  */
+/**
+ * O nome de uma equipa no quadro da Taça. O clube aparece como "Cascais", como
+ * os adversários aparecem pelo nome curto ("Estoril Praia"): com o nome por
+ * extenso dos Dados do clube, "Grupo Dramático e Sportivo de Cascais" não se
+ * reconhecia como o vencedor do Jogo 2 ao lado de "Estoril Praia".
+ */
+export const NOME_DO_CLUBE_NA_TACA = 'Cascais'
+
+function nomeDaEquipaNaTaca(t: any, sigla: string): string {
+  return t.opponent_id === null ? NOME_DO_CLUBE_NA_TACA : (t.opponent?.name || sigla)
+}
+
+/** Um nome escrito à mão num lugar do quadro pode ser o curto, o por extenso ou a sigla. */
+function nomeDesignaEquipa(t: any, nome: string, clubSettings: any): boolean {
+  const info = equipaDoTorneio(t, clubSettings)
+  const alvo = nome.toLowerCase()
+  const nomes = [nomeDaEquipaNaTaca(t, info.sigla), info.sigla]
+  if (t.opponent_id === null && clubSettings?.name) nomes.push(clubSettings.name)
+  return nomes.some(n => n.toLowerCase() === alvo)
+}
+
 export function resolverEquipaKnockout(
   lado: 'home' | 'away',
   match: any,
@@ -416,9 +437,7 @@ export function resolverEquipaKnockout(
     const teamObj = teams.find(t => t.id === teamId)
     if (teamObj) {
       const info = equipaDoTorneio(teamObj, clubSettings)
-      const nomeExtenso = teamObj.opponent_id === null
-        ? (clubSettings?.name || 'Cascais')
-        : (teamObj.opponent?.name || info.sigla)
+      const nomeExtenso = nomeDaEquipaNaTaca(teamObj, info.sigla)
       return {
         sigla: info.sigla,
         nome: nomeExtenso,
@@ -479,11 +498,7 @@ export function resolverEquipaKnockout(
 
           // Se ainda não tem logo nem teamId, procurar nas equipas do torneio por nome
           if (!teamId && teams && teams.length > 0) {
-            const encontrada = teams.find((t: any) => {
-              const info = equipaDoTorneio(t, clubSettings)
-              const nome = t.opponent_id === null ? (clubSettings?.name || 'Cascais') : (t.opponent?.name || info.sigla)
-              return nome.toLowerCase() === nomeLimpo.toLowerCase() || info.sigla.toLowerCase() === nomeLimpo.toLowerCase()
-            })
+            const encontrada = teams.find((t: any) => nomeDesignaEquipa(t, nomeLimpo, clubSettings))
             if (encontrada) {
               const info = equipaDoTorneio(encontrada, clubSettings)
               logo = info.logo
@@ -512,16 +527,12 @@ export function resolverEquipaKnockout(
   // 3. Se não há encadeamento, mas o placeholder é o nome direto de uma equipa do torneio
   if (placeholder && teams && teams.length > 0) {
     const nomeLimpo = placeholder.trim()
-    const encontrada = teams.find((t: any) => {
-      const info = equipaDoTorneio(t, clubSettings)
-      const nome = t.opponent_id === null ? (clubSettings?.name || 'Cascais') : (t.opponent?.name || info.sigla)
-      return nome.toLowerCase() === nomeLimpo.toLowerCase() || info.sigla.toLowerCase() === nomeLimpo.toLowerCase()
-    })
+    const encontrada = teams.find((t: any) => nomeDesignaEquipa(t, nomeLimpo, clubSettings))
     if (encontrada) {
       const info = equipaDoTorneio(encontrada, clubSettings)
       return {
         sigla: info.sigla,
-        nome: encontrada.opponent_id === null ? (clubSettings?.name || 'Cascais') : (encontrada.opponent?.name || info.sigla),
+        nome: nomeDaEquipaNaTaca(encontrada, info.sigla),
         logo: info.logo,
         eOClube: info.eOClube,
         teamId: encontrada.id,
