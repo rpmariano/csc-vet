@@ -250,7 +250,16 @@ const CalendarPage: React.FC = () => {
 
   // Ver um evento é navegar: o endereço passa a ter ?event=<id>, portanto o
   // detalhe tem link próprio e o botão de retroceder do browser volta à agenda.
+  //
+  // Aberto a partir de um cartão, o dia e o mês ficam como estavam. Só um link
+  // direto (`?event=` vindo de fora) salta para o dia do evento. Desde que o
+  // dia escolhido tira os seus eventos da lista (8c06233), escolher o dia ao
+  // abrir mudava a lista por baixo da ficha: o cartão tocado passava para o
+  // painel do dia, e ao voltar a lista já não era a que se deixou e o foco não
+  // tinha para onde voltar — ecra-detalhe.spec.ts.
+  const abertoDaLista = useRef<string | null>(null)
   const abrirEvento = (ev: Event) => {
+    abertoDaLista.current = ev.id
     setSelectedEvent(ev)
     setSearchParams({ event: ev.id })
   }
@@ -512,9 +521,11 @@ const CalendarPage: React.FC = () => {
       const target = events.find(e => e.id === eventIdParam)
       if (target) {
         setSelectedEvent(target)
-        const d = new Date(target.date_time)
-        setSelectedDate(d)
-        setCurrentDate(d)
+        if (abertoDaLista.current !== eventIdParam) {
+          const d = new Date(target.date_time)
+          setSelectedDate(d)
+          setCurrentDate(d)
+        }
         if (!eventCallups[eventIdParam]?.length) fetchCallupsForTarget(eventIdParam)
         return
       }
