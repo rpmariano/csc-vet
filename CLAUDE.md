@@ -11,6 +11,17 @@ largo poriam grelhas de três colunas dentro de 480px. As classes `sm:`/`md:`/`l
 que ainda restam nas páginas por redesenhar não geram nada — tiram-se à medida que
 cada ecrã é tocado.
 
+## Papéis — ler primeiro
+
+Antes de qualquer trabalho: `git branch --show-current` e ler o papel em
+`.claude/roles/` ([README](.claude/roles/README.md)).
+
+- `dev-claude` (`C:\Users\rpmar\CSC-claude`) → **Coordenador**: o único que
+  faz push e merges.
+- `dev-front` / `dev-back` (`CSC-front`, `CSC-back`) → **Especialista**: commit
+  local na própria branch, nunca push nem merge.
+- `dev` (`C:\Users\rpmar\CSC`) → o hub do `.git`. **Ninguém edita aqui.**
+
 ## Stack
 
 | Camada | Tecnologia |
@@ -1433,11 +1444,47 @@ teria de ser rodada de imediato.
 
 ## Regras de trabalho
 
-- **A `main` é produção**, e um push para lá faz o deploy pelo GitHub Actions.
-  Uma branch e um PR por trabalho, contra a `main`. A branch de integração
-  `redesign` foi apagada a 2026-09-09: tinha ficado 44 commits atrás e o
-  trabalho recente ia todo direto para a `main`, por isso a regra antiga — PR
-  contra a `redesign` — só produzia PRs com dezenas de commits já em produção.
+- **O que cada coisa faz em produção** — não há staging nem base de
+  desenvolvimento:
+  - **push a `dev`** → nada. É a branch de integração; não faz deploy.
+  - **push a `main`** → deploy da app no GitHub Pages (`deploy.yml`, com lint,
+    unitários e build antes).
+  - **`apply_migration` / SQL de escrita / deploy da Edge Function** → produção
+    **no instante**, seja qual for a branch. É manual e é do Backend.
+  - o `avisos.yml` corre de 15 em 15 minutos a partir da branch por omissão.
+- **Fluxo de deploy** (coordenador; desde 2026-12-06, a partir do
+  `docs/playbook-agentes-e-qualidade.md` do IronHealth):
+  1. `git add <ficheiros>` — nunca `git add -A` nem `git commit -a`.
+  2. Commit e push de `dev-claude`.
+  3. `git fetch`, ver o lock de `dev`, merge em `dev` e push **por SHA**
+     (`git push origin <sha>:refs/heads/dev`) sem pedir autorização.
+  4. `main` **só com autorização explícita e fresca** do utilizador, nunca
+     reaproveitada de pedidos anteriores, e depois do agente
+     `.claude/agents/pre-deploy-reviewer.md` sobre `git diff origin/main...dev`.
+  5. Nunca commit nem push direto em `main`.
+  6. O hook demora (a bateria e2e inteira no push a `main`, ~13 min): correr o
+     push em background, com timeout longo, e não fazer commits enquanto corre.
+- **O portão é o `.githooks/pre-push`** (ativo com `git config core.hooksPath
+  .githooks`): lint, unitários, build, e2e (os specs alterados e o fumo dos
+  diálogos; a bateria inteira para `main`), aviso de backend e revisão por
+  `claude -p`, que só bloqueia com um 🔴 recebido. `git push --no-verify` só
+  por decisão do utilizador. O CI (`ci.yml`) repete lint, unitários, build e o
+  `deno check` da função nas branches `dev*`.
+- **Uma migration é produção quando é aplicada, não quando chega a `main`.**
+  Ordem: contrato fechado → Backend aplica (com pedido do utilizador) → app
+  integrada → `main`. Tirar uma coluna vai em duas partes: a app deixa de a
+  usar em `main`, e só depois a base a larga.
+- **Lock de sessão:** `.claude-session-lock.<branch>.json` na raiz, com commit.
+  Ao começar, `git fetch` e ler `origin/<branch>:.claude-session-lock.<branch>.json`;
+  com o `heartbeatAt` de há menos de 45 min, parar e perguntar ao utilizador.
+  Senão, escrever o lock no primeiro commit e fazer push cedo; atualizar o
+  `heartbeatAt` em cada push. Antes de push a `dev`, ver também o lock de `dev`.
+- **Cada worktree corre o e2e na sua porta** (`E2E_PORT`: 5174 coordenador,
+  5175 Frontend, 5176 Backend) — com `reuseExistingServer`, duas na mesma porta
+  testavam o mesmo Vite, e o código de outra worktree dava verde.
+- A branch de integração `redesign` foi apagada a 2026-09-09 (ficou 44 commits
+  atrás); entre essa data e 2026-12-06 trabalhou-se em PRs direto contra a
+  `main`. A `dev` existe para que a `main` só ande com pedido.
 - Antes de cada commit: `npm run lint`, `npm run build` e `npm run test:e2e` têm de
   passar. **Ler o código de saída do Playwright, e não a última linha:** um
   `npm run test:e2e | tail -6` devolve o estado do `tail` e esconde as falhas.

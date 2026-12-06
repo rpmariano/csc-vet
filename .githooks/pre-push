@@ -1,0 +1,178 @@
+#!/bin/sh
+# =============================================================================
+# CSC Veteranos — portão de qualidade antes do push
+# =============================================================================
+# Corre antes de cada `git push`. Se uma verificação falhar, o push é bloqueado.
+#
+#   1. Lint (oxlint) e testes unitários (node --test)
+#   2. Build (tsc -b && vite build)
+#   3. E2E (Playwright, contra o Supabase inventado):
+#        - push a `main`: a bateria inteira (~13 min — correr o push em background);
+#        - resto: os specs que mudaram + o fumo dos diálogos; a bateria inteira
+#          acima de MAX_FICHEIROS ficheiros alterados.
+#   4. Aviso se o diff tocar SQL ou supabase/ (não há staging)
+#   5. Revisão por IA do diff (claude -p) — só bloqueia com um 🔴 recebido; falha
+#      de infraestrutura (sem `claude`, sem rede, timeout) nunca bloqueia.
+#
+# Ativar (uma vez por clone; as worktrees partilham a config):
+#   git config core.hooksPath .githooks
+# Emergência (só o utilizador decide): git push --no-verify
+# =============================================================================
+
+RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; BLUE='\033[0;34m'
+CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
+
+echo ""
+echo "${CYAN}${BOLD}⚽ CSC Veteranos — portão antes do push${NC}"
+echo ""
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+cd "$REPO_ROOT" || exit 1
+
+# Uma porta de e2e por worktree (ver .claude/roles/README.md): com
+# `reuseExistingServer`, duas worktrees na mesma porta testavam o mesmo Vite.
+case "$(git branch --show-current)" in
+  dev-front) export E2E_PORT=5175 ;;
+  dev-back)  export E2E_PORT=5176 ;;
+  *)         export E2E_PORT="${E2E_PORT:-5174}" ;;
+esac
+
+ZERO="0000000000000000000000000000000000000000"
+CHANGED_FILES=""; BASE_SHA=""; LOCAL_SHA=""; PARA_MAIN=0
+while read local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$ZERO" ] && continue   # apagar uma branch remota
+  LOCAL_SHA="$local_sha"
+  [ "$remote_ref" = "refs/heads/main" ] && PARA_MAIN=1
+  if [ "$remote_sha" = "$ZERO" ]; then
+    BASE_SHA=$(git merge-base "$local_sha" origin/dev 2>/dev/null || git merge-base "$local_sha" origin/main)
+  else
+    BASE_SHA="$remote_sha"
+  fi
+  CHANGED_FILES="$CHANGED_FILES
+$(git diff --name-only "$BASE_SHA" "$local_sha" 2>/dev/null)"
+done
+CHANGED_FILES=$(printf '%s\n' "$CHANGED_FILES" | grep . | sort -u)
+CHANGED_COUNT=$(printf '%s\n' "$CHANGED_FILES" | grep -c . || true)
+
+if [ -z "$LOCAL_SHA" ]; then
+  echo "${GREEN}Nada para verificar.${NC}"; exit 0
+fi
+
+VERDICT="APROVADO"; WARNINGS=""; ERRORS=""
+falha() { ERRORS="${ERRORS}\n  - $1"; VERDICT="BLOQUEADO"; }
+aviso() { WARNINGS="${WARNINGS}\n  - $1"; [ "$VERDICT" = "APROVADO" ] && VERDICT="APROVADO COM AVISOS"; }
+
+# ── 1. Lint e unitários ────────────────────────────────────────────────────────
+echo "${BLUE}🧹 [1/5] Lint e testes unitários${NC}"
+npm run lint --silent >/dev/null 2>&1 && echo "${GREEN}   ✅ lint${NC}" || { npm run lint; falha "oxlint com erros"; }
+if npm test --silent >/tmp/csc-unit.log 2>&1; then
+  echo "${GREEN}   ✅ unitários${NC}"
+else
+  tail -30 /tmp/csc-unit.log; falha "testes unitários (npm test)"
+fi
+echo ""
+
+# ── 2. Build ───────────────────────────────────────────────────────────────────
+echo "${BLUE}📦 [2/5] Build${NC}"
+if npm run build >/tmp/csc-build.log 2>&1; then
+  echo "${GREEN}   ✅ build${NC}"
+else
+  tail -30 /tmp/csc-build.log; falha "build (tsc ou vite)"
+fi
+echo ""
+
+# ── 3. E2E ─────────────────────────────────────────────────────────────────────
+echo "${BLUE}🎭 [3/5] E2E (porta $E2E_PORT)${NC}"
+MAX_FICHEIROS=40
+if [ "$VERDICT" = "BLOQUEADO" ]; then
+  echo "${YELLOW}   ⏭️  Saltado — lint, unitários ou build já falharam${NC}"
+elif [ "$PARA_MAIN" = "1" ] || [ "$CHANGED_COUNT" -gt "$MAX_FICHEIROS" ]; then
+  echo "${YELLOW}   A bateria inteira (push a main, ou $CHANGED_COUNT ficheiros alterados)${NC}"
+  npx playwright test --reporter=line || falha "e2e (bateria inteira)"
+else
+  # Os specs não importam o código da app — o `--only-changed` só apanha os
+  # specs e os ajudantes alterados. O fumo dos diálogos e do ecrã de detalhe
+  # cobre a moldura comum a todos os ecrãs.
+  npx playwright test --reporter=line --only-changed="$BASE_SHA" --pass-with-no-tests || falha "e2e dos specs alterados"
+  npx playwright test --reporter=line tests/e2e/dialogos.spec.ts tests/e2e/ecra-detalhe.spec.ts || falha "e2e de fumo"
+fi
+echo ""
+
+# ── 4. Backend ─────────────────────────────────────────────────────────────────
+echo "${BLUE}🔐 [4/5] Backend${NC}"
+BACKEND=$(printf '%s\n' "$CHANGED_FILES" | grep -E '(^supabase/|\.sql$|src/lib/supabaseClient)' || true)
+if [ -n "$BACKEND" ]; then
+  echo "${YELLOW}   ⚠️  O diff toca o backend:${NC}"
+  printf '%s\n' "$BACKEND" | sed 's/^/      → /'
+  echo "${YELLOW}   Não há staging: uma migration ou um deploy de função é produção no instante.${NC}"
+  echo "${YELLOW}   Confirma que está aplicado (ou por aplicar, de propósito) antes de a app o usar em main.${NC}"
+  if printf '%s\n' "$BACKEND" | grep -q '^supabase/functions/' && command -v deno >/dev/null 2>&1; then
+    # `--node-modules-dir=none`: sem ele o Deno vê o package.json da raiz e
+    # procura o `npm:web-push` no node_modules da app. Por agora é aviso e não
+    # bloqueio: a função tinha 10 erros de tipos a 2026-12-06 — passar a
+    # `falha` quando estiverem corrigidos.
+    for f in supabase/functions/*/index.ts; do
+      if deno check --node-modules-dir=none "$f" >/tmp/csc-deno.log 2>&1; then
+        echo "${GREEN}   ✅ deno check $f${NC}"
+      else
+        grep -c "ERROR" /tmp/csc-deno.log | xargs -I{} echo "${YELLOW}   ⚠️  deno check $f: {} erros de tipos${NC}"
+        aviso "deno check $f falhou"
+      fi
+    done
+  fi
+  aviso "o diff toca o backend (rever RLS, GRANTs e ordem de deploy)"
+else
+  echo "${GREEN}   ⏭️  Sem alterações ao backend${NC}"
+fi
+echo ""
+
+# ── 5. Revisão por IA ──────────────────────────────────────────────────────────
+echo "${BLUE}🤖 [5/5] Revisão por IA${NC}"
+if [ "$VERDICT" = "BLOQUEADO" ]; then
+  echo "${YELLOW}   ⏭️  Saltado — já bloqueado${NC}"
+elif ! command -v claude >/dev/null 2>&1; then
+  echo "${YELLOW}   ⏭️  Saltado — comando 'claude' não encontrado${NC}"
+else
+  DIFF_TEXT=$(git diff "$BASE_SHA" "$LOCAL_SHA" -- . ':(exclude)package-lock.json' 2>/dev/null | head -c 40000)
+  if [ -z "$DIFF_TEXT" ]; then
+    echo "${GREEN}   ⏭️  Sem diferenças a rever${NC}"
+  else
+    AI_PROMPT="Revê este diff antes do push (repositório CSC Veteranos; o CLAUDE.md da raiz tem as regras do projeto e podes lê-lo). Aponta só problemas reais: bugs, regressões, segurança (RLS, GRANTs, SECURITY DEFINER), violações das regras do CLAUDE.md. Termina sempre com uma linha exatamente neste formato: VEREDITO: <emoji> <motivo numa frase>
+onde <emoji> é 🟢 (sem problemas), 🟡 (avisos não bloqueantes) ou 🔴 (bug real, regressão ou falha de segurança).
+
+DIFF:
+${DIFF_TEXT}"
+    # Por stdin: um diff grande rebenta a linha de comandos no Windows.
+    AI_OUTPUT=$(printf '%s' "$AI_PROMPT" | timeout 90 claude -p --allowedTools "Read,Grep,Glob" 2>&1) && AI_EXIT=0 || AI_EXIT=$?
+    if [ "$AI_EXIT" -ne 0 ]; then
+      echo "${YELLOW}   ⚠️  A revisão não correu (infraestrutura) — não bloqueia${NC}"
+      printf '%s\n' "$AI_OUTPUT" | head -3
+      aviso "revisão por IA não correu"
+    else
+      printf '%s\n' "$AI_OUTPUT" | grep -v "^VEREDITO:" || true
+      AI_LINE=$(printf '%s\n' "$AI_OUTPUT" | grep "^VEREDITO:" | tail -1)
+      echo "${BOLD}   ${AI_LINE:-VEREDITO: (sem veredito)}${NC}"
+      if printf '%s' "$AI_LINE" | grep -q "🔴"; then falha "revisão por IA: $AI_LINE"
+      elif printf '%s' "$AI_LINE" | grep -q "🟡"; then aviso "revisão por IA: $AI_LINE"
+      elif [ -z "$AI_LINE" ]; then aviso "revisão por IA sem veredito"
+      fi
+    fi
+  fi
+fi
+echo ""
+
+# ── Relatório ──────────────────────────────────────────────────────────────────
+echo "${CYAN}══════════════════════════════════════════════════════════${NC}"
+if [ "$VERDICT" = "BLOQUEADO" ]; then
+  echo "${RED}${BOLD}  🔴 BLOQUEADO — push cancelado${NC}"
+  printf "${RED}${ERRORS}${NC}\n"
+  [ -n "$WARNINGS" ] && printf "${YELLOW}  Avisos:${WARNINGS}${NC}\n"
+  echo "${RED}  Em emergência (decisão do utilizador): git push --no-verify${NC}"
+  exit 1
+elif [ "$VERDICT" = "APROVADO COM AVISOS" ]; then
+  echo "${YELLOW}${BOLD}  🟡 APROVADO COM AVISOS${NC}"
+  printf "${YELLOW}${WARNINGS}${NC}\n"
+else
+  echo "${GREEN}${BOLD}  🟢 APROVADO${NC}"
+fi
+exit 0

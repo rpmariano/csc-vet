@@ -10,7 +10,10 @@ import { defineConfig, devices } from '@playwright/test'
  * máquina (útil em contentores); sem ela, usa-se o que o Playwright descarrega.
  */
 
-const PORTA = 5174
+// Uma porta por worktree (ver .claude/roles/README.md): com
+// `reuseExistingServer`, duas worktrees na mesma porta e a segunda testava o
+// Vite — e o código — da primeira.
+const PORTA = Number(process.env.E2E_PORT) || 5174
 const chromiumPath = process.env.PLAYWRIGHT_CHROMIUM_PATH
 
 export default defineConfig({

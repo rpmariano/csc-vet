@@ -1,0 +1,51 @@
+name: CI
+
+# Verificações que não fazem deploy: correm em `dev`, nas branches dos
+# especialistas e nos PRs. O deploy da app está no deploy.yml (só `main`).
+#
+# O e2e (~500 testes, 1 worker no CI) não entra aqui: levaria mais de meia hora.
+# Corre no hook pre-push (.githooks/pre-push) — a bateria inteira antes de `main`.
+
+on:
+  push:
+    branches: [dev, dev-claude, dev-front, dev-back]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run lint
+      # O CI corre em UTC e noutro dia: um teste que dependa do relógio tem de
+      # congelar a data e o fuso, senão rebenta na passagem de mês.
+      - run: npm test
+      - run: npm run build
+
+  # A Edge Function não tem deploy automático (é manual, pelo MCP), por isso
+  # isto não trava nada: diz só, a vermelho, que os tipos não batem certo.
+  funcoes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+      - name: deno check
+        run: |
+          for f in supabase/functions/*/index.ts; do
+            deno check --node-modules-dir=none "$f"
+          done
