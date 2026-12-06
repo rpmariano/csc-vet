@@ -310,14 +310,20 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
   await expect(page.getByText(/Suspensão ao 2º amarelo/)).toBeVisible()
   await expect(page.getByText(/Muda a equipa considerada a jogar em casa/i)).toBeVisible()
 
-  // 2. Verifica os Jogos 1 a 8 do calendário oficial
+  // 2. Verifica os Jogos 1 a 8 do calendário oficial. As eliminatórias veem-se
+  //    uma de cada vez, escolhidas em pastilhas — como as jornadas de um grupo.
+  const fase = (nome: string) => page.getByRole('button', { name: nome, exact: true })
+  await expect(fase('Oitavos de Final')).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByText('Jogo 1', { exact: true })).toBeVisible()
   await expect(page.getByText('Carcavelos', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('Central 32', { exact: true }).first()).toBeVisible()
+  await fase('Quartos de Final').click()
   await expect(page.getByText('Jogo 2', { exact: true })).toBeVisible()
   await expect(page.getByText('Tires', { exact: true }).first()).toBeVisible()
   await expect(page.getByText('VENCEDOR JOGO 1', { exact: true })).toBeVisible()
+  await fase('Final').click()
   await expect(page.getByText('Jogo 8', { exact: true })).toBeVisible()
+  await fase('Oitavos de Final').click()
 
   // 3. Edita o Jogo 1 (empate 1-1 e vitória do Carcavelos por 4-3 nas grandes penalidades)
   await page.getByRole('button', { name: 'Editar Jogo 1' }).click()
@@ -329,5 +335,6 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
 
   // O Jogo 1 mostra o resultado e os penalties (4-3 gp), e o Jogo 4 resolve automaticamente "Carcavelos" como Vencedor do Jogo 1!
   await expect(page.getByText('(4-3 gp)')).toBeVisible()
+  await fase('Quartos de Final').click()
   await expect(page.getByText('(VENCEDOR JOGO 1)')).toBeVisible()
 })

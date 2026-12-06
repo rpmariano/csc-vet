@@ -183,7 +183,9 @@ test('o atleta muda o tamanho e o pé no seu Perfil', async ({ page }) => {
   const pe = page.getByLabel('Pé preferido', { exact: true })
   await expect(pe).toBeEnabled()
   await pe.selectOption('Ambos')
-  await expect(pe).toHaveValue('Ambos')
+  // O valor guarda-se em minúsculas desde 205a2a9 (a regra da base é
+  // case-insensitive); o rótulo continua "Ambos".
+  await expect(pe).toHaveValue('ambos')
 })
 
 test('a camisola e as posições continuam travadas no Perfil', async ({ page }) => {
