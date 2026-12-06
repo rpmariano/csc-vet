@@ -40,10 +40,10 @@ case "$(git branch --show-current)" in
 esac
 
 ZERO="0000000000000000000000000000000000000000"
-CHANGED_FILES=""; BASE_SHA=""; LOCAL_SHA=""; PARA_MAIN=0
+CHANGED_FILES=""; BASE_SHA=""; LOCAL_SHA=""; PARA_MAIN=0; REFS=0
 while read local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$ZERO" ] && continue   # apagar uma branch remota
-  LOCAL_SHA="$local_sha"
+  LOCAL_SHA="$local_sha"; REFS=$((REFS + 1))
   [ "$remote_ref" = "refs/heads/main" ] && PARA_MAIN=1
   if [ "$remote_sha" = "$ZERO" ]; then
     BASE_SHA=$(git merge-base "$local_sha" origin/dev 2>/dev/null || git merge-base "$local_sha" origin/main)
@@ -60,6 +60,17 @@ if [ -z "$LOCAL_SHA" ]; then
   echo "${GREEN}Nada para verificar.${NC}"; exit 0
 fi
 
+# Sem base certa — vários refs no mesmo push (o BASE_SHA seria só o do
+# último), ou nenhum antepassado comum com origin/dev nem origin/main —, o
+# `--only-changed` e a revisão por IA não sabem o que olhar: vai a bateria
+# inteira, e a revisão é saltada.
+SEM_BASE=0
+if [ -z "$BASE_SHA" ] || [ "$REFS" -gt 1 ]; then SEM_BASE=1; fi
+
+# Registos por push, e não um /tmp fixo partilhado entre worktrees.
+TMPD=$(mktemp -d)
+trap 'rm -rf "$TMPD"' EXIT
+
 VERDICT="APROVADO"; WARNINGS=""; ERRORS=""
 falha() { ERRORS="${ERRORS}\n  - $1"; VERDICT="BLOQUEADO"; }
 aviso() { WARNINGS="${WARNINGS}\n  - $1"; [ "$VERDICT" = "APROVADO" ] && VERDICT="APROVADO COM AVISOS"; }
@@ -67,19 +78,19 @@ aviso() { WARNINGS="${WARNINGS}\n  - $1"; [ "$VERDICT" = "APROVADO" ] && VERDICT
 # ── 1. Lint e unitários ────────────────────────────────────────────────────────
 echo "${BLUE}🧹 [1/5] Lint e testes unitários${NC}"
 npm run lint --silent >/dev/null 2>&1 && echo "${GREEN}   ✅ lint${NC}" || { npm run lint; falha "oxlint com erros"; }
-if npm test --silent >/tmp/csc-unit.log 2>&1; then
+if npm test --silent >"$TMPD/unit.log" 2>&1; then
   echo "${GREEN}   ✅ unitários${NC}"
 else
-  tail -30 /tmp/csc-unit.log; falha "testes unitários (npm test)"
+  tail -30 "$TMPD/unit.log"; falha "testes unitários (npm test)"
 fi
 echo ""
 
 # ── 2. Build ───────────────────────────────────────────────────────────────────
 echo "${BLUE}📦 [2/5] Build${NC}"
-if npm run build >/tmp/csc-build.log 2>&1; then
+if npm run build >"$TMPD/build.log" 2>&1; then
   echo "${GREEN}   ✅ build${NC}"
 else
-  tail -30 /tmp/csc-build.log; falha "build (tsc ou vite)"
+  tail -30 "$TMPD/build.log"; falha "build (tsc ou vite)"
 fi
 echo ""
 
@@ -88,8 +99,8 @@ echo "${BLUE}🎭 [3/5] E2E (porta $E2E_PORT)${NC}"
 MAX_FICHEIROS=40
 if [ "$VERDICT" = "BLOQUEADO" ]; then
   echo "${YELLOW}   ⏭️  Saltado — lint, unitários ou build já falharam${NC}"
-elif [ "$PARA_MAIN" = "1" ] || [ "$CHANGED_COUNT" -gt "$MAX_FICHEIROS" ]; then
-  echo "${YELLOW}   A bateria inteira (push a main, ou $CHANGED_COUNT ficheiros alterados)${NC}"
+elif [ "$PARA_MAIN" = "1" ] || [ "$SEM_BASE" = "1" ] || [ "$CHANGED_COUNT" -gt "$MAX_FICHEIROS" ]; then
+  echo "${YELLOW}   A bateria inteira (push a main, sem base certa, ou $CHANGED_COUNT ficheiros alterados)${NC}"
   npx playwright test --reporter=line || falha "e2e (bateria inteira)"
 else
   # Os specs não importam o código da app — o `--only-changed` só apanha os
@@ -114,10 +125,10 @@ if [ -n "$BACKEND" ]; then
     # bloqueio: a função tinha 10 erros de tipos a 2026-12-06 — passar a
     # `falha` quando estiverem corrigidos.
     for f in supabase/functions/*/index.ts; do
-      if deno check --node-modules-dir=none "$f" >/tmp/csc-deno.log 2>&1; then
+      if deno check --node-modules-dir=none "$f" >"$TMPD/deno.log" 2>&1; then
         echo "${GREEN}   ✅ deno check $f${NC}"
       else
-        grep -c "ERROR" /tmp/csc-deno.log | xargs -I{} echo "${YELLOW}   ⚠️  deno check $f: {} erros de tipos${NC}"
+        grep -c "ERROR" "$TMPD/deno.log" | xargs -I{} echo "${YELLOW}   ⚠️  deno check $f: {} erros de tipos${NC}"
         aviso "deno check $f falhou"
       fi
     done
@@ -132,6 +143,8 @@ echo ""
 echo "${BLUE}🤖 [5/5] Revisão por IA${NC}"
 if [ "$VERDICT" = "BLOQUEADO" ]; then
   echo "${YELLOW}   ⏭️  Saltado — já bloqueado${NC}"
+elif [ "$SEM_BASE" = "1" ]; then
+  echo "${YELLOW}   ⏭️  Saltado — sem base certa para o diff${NC}"; aviso "revisão por IA saltada (sem base certa)"
 elif ! command -v claude >/dev/null 2>&1; then
   echo "${YELLOW}   ⏭️  Saltado — comando 'claude' não encontrado${NC}"
 else
@@ -145,7 +158,7 @@ onde <emoji> é 🟢 (sem problemas), 🟡 (avisos não bloqueantes) ou 🔴 (bu
 DIFF:
 ${DIFF_TEXT}"
     # Por stdin: um diff grande rebenta a linha de comandos no Windows.
-    AI_OUTPUT=$(printf '%s' "$AI_PROMPT" | timeout 90 claude -p --allowedTools "Read,Grep,Glob" 2>&1) && AI_EXIT=0 || AI_EXIT=$?
+    AI_OUTPUT=$(printf '%s' "$AI_PROMPT" | timeout 180 claude -p --allowedTools "Read,Grep,Glob" 2>&1) && AI_EXIT=0 || AI_EXIT=$?
     if [ "$AI_EXIT" -ne 0 ]; then
       echo "${YELLOW}   ⚠️  A revisão não correu (infraestrutura) — não bloqueia${NC}"
       printf '%s\n' "$AI_OUTPUT" | head -3
@@ -167,13 +180,14 @@ echo ""
 echo "${CYAN}══════════════════════════════════════════════════════════${NC}"
 if [ "$VERDICT" = "BLOQUEADO" ]; then
   echo "${RED}${BOLD}  🔴 BLOQUEADO — push cancelado${NC}"
-  printf "${RED}${ERRORS}${NC}\n"
-  [ -n "$WARNINGS" ] && printf "${YELLOW}  Avisos:${WARNINGS}${NC}\n"
+  # %b e não a mensagem como formato: um "%" no veredito da IA estragava-a.
+  printf '%s%b%s\n' "$RED" "$ERRORS" "$NC"
+  [ -n "$WARNINGS" ] && printf '%s  Avisos:%b%s\n' "$YELLOW" "$WARNINGS" "$NC"
   echo "${RED}  Em emergência (decisão do utilizador): git push --no-verify${NC}"
   exit 1
 elif [ "$VERDICT" = "APROVADO COM AVISOS" ]; then
   echo "${YELLOW}${BOLD}  🟡 APROVADO COM AVISOS${NC}"
-  printf "${YELLOW}${WARNINGS}${NC}\n"
+  printf '%s%b%s\n' "$YELLOW" "$WARNINGS" "$NC"
 else
   echo "${GREEN}${BOLD}  🟢 APROVADO${NC}"
 fi
