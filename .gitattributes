@@ -1,0 +1,3 @@
+# Scripts de shell com LF: com CRLF o sh do Git lê um CR no fim de cada linha.
+.githooks/* text eol=lf
+*.sh text eol=lf
