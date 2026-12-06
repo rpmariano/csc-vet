@@ -47,8 +47,12 @@ while read local_ref local_sha remote_ref remote_sha; do
   [ "$remote_ref" = "refs/heads/main" ] && PARA_MAIN=1
   if [ "$remote_sha" = "$ZERO" ]; then
     BASE_SHA=$(git merge-base "$local_sha" origin/dev 2>/dev/null || git merge-base "$local_sha" origin/main)
-  else
+  elif git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
     BASE_SHA="$remote_sha"
+  else
+    # O remoto tem um commit que este clone não conhece (falta um fetch, ou
+    # alguém reescreveu a branch): sem base, que dá a bateria inteira.
+    BASE_SHA=""
   fi
   CHANGED_FILES="$CHANGED_FILES
 $(git diff --name-only "$BASE_SHA" "$local_sha" 2>/dev/null)"
@@ -167,10 +171,14 @@ ${DIFF_TEXT}"
       printf '%s\n' "$AI_OUTPUT" | grep -v "^VEREDITO:" || true
       AI_LINE=$(printf '%s\n' "$AI_OUTPUT" | grep "^VEREDITO:" | tail -1)
       echo "${BOLD}   ${AI_LINE:-VEREDITO: (sem veredito)}${NC}"
-      if printf '%s' "$AI_LINE" | grep -q "🔴"; then falha "revisão por IA: $AI_LINE"
-      elif printf '%s' "$AI_LINE" | grep -q "🟡"; then aviso "revisão por IA: $AI_LINE"
-      elif [ -z "$AI_LINE" ]; then aviso "revisão por IA sem veredito"
-      fi
+      # `case` e não `grep -q "🔴"`: com o locale em UTF-8 (o do git push), o
+      # grep do Git for Windows não encontra o emoji, e um 🔴 da IA passava
+      # por 🟢 sem bloquear nada (apanhado no primeiro push a dev, 2026-12-06).
+      case "$AI_LINE" in
+        "")       aviso "revisão por IA sem veredito" ;;
+        *"🔴"*)   falha "revisão por IA: $AI_LINE" ;;
+        *"🟡"*)   aviso "revisão por IA: $AI_LINE" ;;
+      esac
     fi
   fi
 fi
