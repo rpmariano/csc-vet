@@ -20,7 +20,7 @@ export interface Profile {
   status: ProfileStatus
   jersey_number?: number | null
   kit_size?: string | null
-  /** "Direito" | "Esquerdo" | "Ambos" — atribuído pela equipa técnica. */
+  /** "direito" | "esquerdo" | "ambos" (minúsculas desde 205a2a9; fichas antigas podem ter maiúscula). */
   preferred_foot?: string | null
   birth_date?: string | null
   nationality?: string | null
@@ -304,7 +304,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // 2. Ligar esta conta à ficha que o clube já lhe tinha criado.
       const jaTemFichaDoClube = Boolean(data?.jersey_number || data?.shirt_name || data?.role === 'supporter' || ['admin', 'coach'].includes(data?.role || ''))
       let fichaLigadaAgora = false
-      if (userEmail && !jaTemFichaDoClube && !data) {
+      // Sem `&& !data`: o gatilho `on_auth_user_created` cria a linha da
+      // conta no instante em que ela nasce, por isso `data` nunca é nulo aqui
+      // e com essa condição (78a6651) nenhuma conta nova se ligava à ficha
+      // que o clube lhe criou — papeis.spec.ts. O `jaTemFichaDoClube` é que
+      // evita refazer a ligação.
+      if (userEmail && !jaTemFichaDoClube) {
         try {
           const { data: matches } = await supabase.rpc('find_my_profile_match', { p_email_only: true })
           const alvo = Array.isArray(matches) ? matches[0] : matches
