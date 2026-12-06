@@ -497,7 +497,9 @@ const CalendarPage: React.FC = () => {
   // Auto-selecionar evento se passado por URL (?event=<id>)
   useEffect(() => {
     const eventIdParam = searchParams.get('event')
-    if (!eventIdParam) return
+    // Fechada a ficha, esquece-se de onde foi aberta: um retroceder/avançar
+    // para o mesmo evento depois disso já não veio de um cartão.
+    if (!eventIdParam) { abertoDaLista.current = null; return }
 
     const fetchCallupsForTarget = async (evId: string) => {
       try {
