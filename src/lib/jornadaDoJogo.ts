@@ -132,7 +132,11 @@ export const sincronizarJogoNaJornada = async (
      equipas, e sem isto nascia uma segunda linha na mesma fase — foi assim
      que apareceu o Jogo 9 por cima do Jogo 6. */
   const daProva = evento.jogo_da_prova_id
-    ? (matchesExistentes || []).find(m => m.id === evento.jogo_da_prova_id && !m.event_id)
+    ? (matchesExistentes || []).find(m =>
+        m.id === evento.jogo_da_prova_id && !m.event_id
+        /* Cada lado ainda por definir, ou já um dos dois deste jogo: uma linha
+           entre outras equipas nunca é reescrita, venha o id de onde vier. */
+        && [m.home_team_id, m.away_team_id].every(t => t === null || t === nossa.id || t === deles.id))
     : undefined
 
   const aMao = jaLigado

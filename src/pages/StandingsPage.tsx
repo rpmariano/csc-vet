@@ -1114,7 +1114,8 @@ export const StandingsPage = () => {
                                   <span>Preencher Ficha</span>
                                 </Link>
                               )}
-                              {!daFicha && nosso && (
+                              {/* Agendar é criar um evento, e os Eventos são de quem gere. */}
+                              {canManage && !daFicha && nosso && (
                                 <Link
                                   to={enderecoParaAgendar(m, meta, casa, fora)}
                                   state={{ origem: 'Classificações' }}
