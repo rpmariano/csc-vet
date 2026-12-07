@@ -278,6 +278,9 @@ const EventsPage: React.FC = () => {
      "-- Selecionar --" com o valor escondido no estado, e a gravação falhava
      sem se ver porquê. */
   const idsDoEndereco = useRef<{ torneio?: string; adversario?: string } | null>(null)
+  /* Conta os pedidos: com a página já carregada, nem o `loading` nem as listas
+     mudam, e sem isto a confirmação não voltava a correr. */
+  const [pedidosDoEndereco, setPedidosDoEndereco] = useState(0)
 
   const [isRecurring, setIsRecurring] = useState(false)
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([3]) // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
@@ -1253,6 +1256,7 @@ const EventsPage: React.FC = () => {
       const jogo = searchParams.get('jogo')
       setJogoDaProva(jogo && torneio && jornada ? { id: jogo, torneio, jornada } : null)
       idsDoEndereco.current = { torneio: torneio || undefined, adversario: adversario || undefined }
+      setPedidosDoEndereco(n => n + 1)
     }
     const restantes = new URLSearchParams(searchParams)
     for (const chave of ['criar', 'torneio', 'jornada', 'adversario', 'data', 'hora', 'casa', 'jogo']) restantes.delete(chave)
@@ -1317,7 +1321,7 @@ const EventsPage: React.FC = () => {
       setOpponentId(''); faltou = true
     }
     if (faltou) toast.warning('Parte do jogo que vinha preenchido já não existe — escolhe a prova e o adversário.')
-  }, [loading, tournaments, opponents])
+  }, [loading, tournaments, opponents, pedidosDoEndereco])
 
   const dossierAberto = Boolean(searchParams.get('convocatoria'))
 
