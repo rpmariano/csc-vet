@@ -426,6 +426,33 @@ export const StandingsPage = () => {
   // --- KNOCKOUT / ELIMINATÓRIAS (Fases e Encadeamentos Dinâmicos) ---
 
 
+  /*
+    O "Agendar" de um jogo nosso no quadro: abre o formulário de jogo já com a
+    prova, a jornada, o adversário, a data e a hora, e com a linha do quadro a
+    ocupar. Apontava para `/eventos`, que não é rota nenhuma — o `*` mandava
+    para a Home, e quem carregava ficava onde estava sem perceber porquê.
+  */
+  const enderecoParaAgendar = (
+    m: any,
+    meta: { match_time?: string | null; match_date?: string | null } | null,
+    casa: { teamId: string | null; eOClube: boolean },
+    fora: { teamId: string | null; eOClube: boolean },
+  ) => {
+    const p = new URLSearchParams({ criar: 'match', jogo: m.id })
+    if (selectedTournament?.id) p.set('torneio', selectedTournament.id)
+    if (m.matchday) p.set('jornada', String(m.matchday))
+    const eles = casa.eOClube ? fora : fora.eOClube ? casa : null
+    const equipaDeles = eles?.teamId ? teams.find(t => t.id === eles.teamId) : null
+    if (equipaDeles?.opponent_id) p.set('adversario', equipaDeles.opponent_id)
+    if (casa.eOClube) p.set('casa', 'home')
+    else if (fora.eOClube) p.set('casa', 'away')
+    const data = (meta?.match_date || m.match_date || '').slice(0, 10)
+    if (data) p.set('data', data)
+    const hora = (meta?.match_time || '').match(/^(\d{1,2})\s*[:hH]\s*(\d{2})/)
+    if (hora) p.set('hora', `${hora[1].padStart(2, '0')}:${hora[2]}`)
+    return `/events?${p.toString()}`
+  }
+
   const openNewKnockoutMatch = (defaultRound = 1) => {
     triggerHaptic('light')
     const existingNums = matches.map((m, idx) => {
@@ -1089,7 +1116,8 @@ export const StandingsPage = () => {
                               )}
                               {!daFicha && nosso && (
                                 <Link
-                                  to="/eventos"
+                                  to={enderecoParaAgendar(m, meta, casa, fora)}
+                                  state={{ origem: 'Classificações' }}
                                   onClick={() => triggerHaptic('light')}
                                   title="Criar jogo na Agenda"
                                   className="p-1 px-2 rounded-lg bg-white/10 text-white/70 hover:bg-white/20 flex items-center gap-1 text-[10.5px] font-semibold"

@@ -217,7 +217,7 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
   const TACA_FIXTURES = {
     club_settings: [{
       id: 1, name: 'Grupo Dramático e Sportivo de Cascais', initials: 'GDS Cascais',
-      logo_url: EMBLEMA, primary_color: '#1c1c1c', home_field_id: null,
+      logo_url: EMBLEMA, primary_color: '#1c1c1c', home_field_id: 'f-csc',
     }],
     tournaments: [{
       id: 'taca-2026',
@@ -276,6 +276,11 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
         },
       },
     }],
+    fields: [{ id: 'f-csc', name: 'Campo do Cascais', address: null }],
+    opponents: [
+      { id: 'o-est', name: 'Estoril Praia', initials: 'EST', logo_url: null },
+      { id: 'o-tir', name: 'Tires', initials: 'TIR', logo_url: null },
+    ],
     tournament_groups: [{ id: 'g-taca', tournament_id: 'taca-2026', name: 'Quadro Competitivo', phase: 1 }],
     tournament_teams: [
       { id: 'tt-csc', tournament_id: 'taca-2026', group_id: 'g-taca', opponent_id: null, opponent: null },
@@ -291,7 +296,7 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
     tournament_matches: [
       { id: 'm1', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 1, match_date: '2026-11-29', home_team_id: 'tt-carc', away_team_id: 'tt-c32', status: 'scheduled', home_score: null, away_score: null },
       { id: 'm2', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-csc', away_team_id: 'tt-tir', status: 'finished', home_score: 2, away_score: 0 },
-      { id: 'm3', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-malv', away_team_id: 'tt-est', status: 'scheduled', home_score: null, away_score: null },
+      { id: 'm3', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-malv', away_team_id: 'tt-est', status: 'finished', home_score: 0, away_score: 1 },
       { id: 'm4', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-tor', away_team_id: null, status: 'scheduled', home_score: null, away_score: null },
       { id: 'm5', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-zamb', away_team_id: 'tt-lcas', status: 'scheduled', home_score: null, away_score: null },
       { id: 'm6', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 3, match_date: '2026-12-13', home_team_id: null, away_team_id: null, status: 'scheduled', home_score: null, away_score: null },
@@ -363,4 +368,28 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
   await page.getByRole('button', { name: 'Sim, eliminar jogo' }).click()
   await apagado
   await expect(page.getByText('Jogo eliminado.')).toBeVisible()
+
+  // 6. "Agendar" abre o formulário do jogo já escrito — apontava para
+  //    `/eventos`, que não existe, e o toque não levava a lado nenhum.
+  const jogo6 = page.getByText('Jogo 6', { exact: true }).locator('xpath=ancestor::div[contains(@class,"rounded-[15px]")][1]')
+  await jogo6.getByRole('link', { name: /Agendar/ }).click()
+  await expect(page).toHaveURL(/\/csc-vet\/events/)
+  await expect(page.locator('#prova-nova')).toHaveValue('taca-2026')
+  await expect(page.locator('#jornada-nova')).toHaveValue('3')
+  await expect(page.locator('input[type="date"]').first()).toHaveValue('2026-12-13')
+  await expect(page.locator('select').filter({ has: page.locator('option[value="o-est"]') }).first()).toHaveValue('o-est')
+  // Os parâmetros saem do endereço: recarregar não volta a preencher nada.
+  await expect(page).not.toHaveURL(/criar=/)
+
+  // Gravar ocupa a linha do Jogo 6 no quadro, e não cria outra ao lado.
+  const ocupado = page.waitForRequest(r =>
+    r.method() === 'PATCH' && r.url().includes('/tournament_matches') && r.url().includes('id=eq.m6'))
+  const criadoOutro = { valor: false }
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().includes('/rest/v1/tournament_matches')) criadoOutro.valor = true
+  })
+  await page.locator('form button[type="submit"]').last().click()
+  const pedido = await ocupado
+  expect(pedido.postDataJSON()).toMatchObject({ home_team_id: 'tt-csc', away_team_id: 'tt-est', matchday: 3 })
+  expect(criadoOutro.valor).toBe(false)
 })

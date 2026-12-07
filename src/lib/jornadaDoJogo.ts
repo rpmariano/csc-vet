@@ -26,6 +26,9 @@ export interface EventoParaJornada {
   date_time?: string | null
   penalties?: { home: number; away: number } | null
   description?: string | null
+  /** A linha do quadro de onde o jogo foi agendado ("Agendar", na Taça).
+   *  Não é coluna de `events`: só diz qual linha adotar ao criar. */
+  jogo_da_prova_id?: string | null
 }
 
 export type ResultadoSincronizacao =
@@ -124,7 +127,16 @@ export const sincronizarJogoNaJornada = async (
     (m.home_team_id === deles.id && m.away_team_id === nossa.id)
   )
 
+  /* Agendado a partir de uma linha do quadro: é essa que se adota. Um jogo de
+     eliminatória ainda por definir (o "VENCEDOR JOGO 2") não tem as nossas
+     equipas, e sem isto nascia uma segunda linha na mesma fase — foi assim
+     que apareceu o Jogo 9 por cima do Jogo 6. */
+  const daProva = evento.jogo_da_prova_id
+    ? (matchesExistentes || []).find(m => m.id === evento.jogo_da_prova_id && !m.event_id)
+    : undefined
+
   const aMao = jaLigado
+    || daProva
     || (evento.matchday ? confrontos.find(m => m.matchday === evento.matchday) : null)
     || confrontos.find(m => !m.event_id)
     || confrontos[0]

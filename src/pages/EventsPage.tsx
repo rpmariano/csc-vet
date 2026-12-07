@@ -270,6 +270,9 @@ const EventsPage: React.FC = () => {
   const [matchday, setMatchday] = useState('')
   const [opponentId, setOpponentId] = useState('')
   const [homeAway, setHomeAway] = useState<'home' | 'away' | 'neutral'>('home')
+  /* A linha do quadro de onde se carregou em "Agendar" — o jogo criado ocupa-a
+     em vez de nascer outra na mesma fase. */
+  const [jogoDaProvaId, setJogoDaProvaId] = useState<string | null>(null)
 
   const [isRecurring, setIsRecurring] = useState(false)
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([3]) // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
@@ -879,7 +882,7 @@ const EventsPage: React.FC = () => {
         if (createdBatchResult) createdEventsList = createdBatchResult as Event[]
 
         for (const criado of createdEventsList) {
-          await espelharNaJornada(criado as EventoParaJornada)
+          await espelharNaJornada({ ...criado, jogo_da_prova_id: jogoDaProvaId } as EventoParaJornada)
         }
 
         const playerIdsToCall = type === 'practice'
@@ -965,7 +968,7 @@ const EventsPage: React.FC = () => {
 
         const createdEvent = createdEventResult as Event
 
-        if (createdEvent) await espelharNaJornada(createdEvent as EventoParaJornada)
+        if (createdEvent) await espelharNaJornada({ ...createdEvent, jogo_da_prova_id: jogoDaProvaId } as EventoParaJornada)
 
         /*
           Guardar leva à convocatória (ecrãs 4f e 4g). A inserção das linhas
@@ -1004,6 +1007,7 @@ const EventsPage: React.FC = () => {
       setTournamentId('')
       setMatchday('')
       setOpponentId('')
+      setJogoDaProvaId(null)
       setIsFriendly(false)
       setIsActiveOnCreate(true)
       setHomeAway('home')
@@ -1217,8 +1221,25 @@ const EventsPage: React.FC = () => {
       setType(pedido)
       setViewModeTab('create')
     }
+    /* O "Agendar" do quadro da Taça traz o jogo já escrito: prova, jornada,
+       adversário, data, hora e a linha do quadro a ocupar. */
+    if (pedido === 'match') {
+      const torneio = searchParams.get('torneio')
+      if (torneio) { setIsFriendly(false); setTournamentId(torneio) }
+      const jornada = searchParams.get('jornada')
+      if (jornada) setMatchday(jornada)
+      const adversario = searchParams.get('adversario')
+      if (adversario) setOpponentId(adversario)
+      const data = searchParams.get('data')
+      if (data && /^\d{4}-\d{2}-\d{2}$/.test(data)) setEventDate(data)
+      const hora = searchParams.get('hora')
+      if (hora && /^\d{2}:\d{2}$/.test(hora)) setEventTime(hora)
+      const casa = searchParams.get('casa')
+      if (casa === 'home' || casa === 'away' || casa === 'neutral') setHomeAway(casa)
+      setJogoDaProvaId(searchParams.get('jogo'))
+    }
     const restantes = new URLSearchParams(searchParams)
-    restantes.delete('criar')
+    for (const chave of ['criar', 'torneio', 'jornada', 'adversario', 'data', 'hora', 'casa', 'jogo']) restantes.delete(chave)
     // O `state` segue: é nele que vem a origem do "‹".
     setSearchParams(restantes, { replace: true, state: estadoDaEntrada })
   }, [searchParams, setSearchParams, estadoDaEntrada])
