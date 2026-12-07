@@ -273,6 +273,11 @@ const EventsPage: React.FC = () => {
   /* A linha do quadro de onde se carregou em "Agendar" — o jogo criado ocupa-a
      em vez de nascer outra na mesma fase. */
   const [jogoDaProva, setJogoDaProva] = useState<{ id: string; torneio: string; jornada: string } | null>(null)
+  /* A prova e o adversário que vieram no endereço, por confirmar contra as
+     listas quando chegarem — um id que não está lá deixava o select em
+     "-- Selecionar --" com o valor escondido no estado, e a gravação falhava
+     sem se ver porquê. */
+  const idsDoEndereco = useRef<{ torneio?: string; adversario?: string } | null>(null)
 
   const [isRecurring, setIsRecurring] = useState(false)
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([3]) // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
@@ -1247,6 +1252,7 @@ const EventsPage: React.FC = () => {
       if (casa === 'home' || casa === 'away' || casa === 'neutral') setHomeAway(casa)
       const jogo = searchParams.get('jogo')
       setJogoDaProva(jogo && torneio && jornada ? { id: jogo, torneio, jornada } : null)
+      idsDoEndereco.current = { torneio: torneio || undefined, adversario: adversario || undefined }
     }
     const restantes = new URLSearchParams(searchParams)
     for (const chave of ['criar', 'torneio', 'jornada', 'adversario', 'data', 'hora', 'casa', 'jogo']) restantes.delete(chave)
@@ -1298,6 +1304,20 @@ const EventsPage: React.FC = () => {
     restantes.delete('convocatoria')
     setSearchParams(restantes, { replace: true })
   }
+
+  useEffect(() => {
+    const pendentes = idsDoEndereco.current
+    if (!pendentes || loading) return
+    idsDoEndereco.current = null
+    let faltou = false
+    if (pendentes.torneio && !tournaments.some(t => t.id === pendentes.torneio)) {
+      setTournamentId(''); setMatchday(''); setJogoDaProva(null); faltou = true
+    }
+    if (pendentes.adversario && !opponents.some(o => o.id === pendentes.adversario)) {
+      setOpponentId(''); faltou = true
+    }
+    if (faltou) toast.warning('Parte do jogo que vinha preenchido já não existe — escolhe a prova e o adversário.')
+  }, [loading, tournaments, opponents])
 
   const dossierAberto = Boolean(searchParams.get('convocatoria'))
 

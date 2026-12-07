@@ -393,3 +393,54 @@ test('suporta torneio tipo Taça / Eliminatórias com regras editáveis e quadro
   expect(pedido.postDataJSON()).toMatchObject({ home_team_id: 'tt-csc', away_team_id: 'tt-est', matchday: 3 })
   expect(criadoOutro.valor).toBe(false)
 })
+
+/*
+  O "Agendar" cria um evento, e os Eventos são de quem gere: a um jogador o
+  botão levava a uma rota de onde era posto fora.
+*/
+test('o "Agendar" do quadro é só de quem gere', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    profiles: [{
+      id: '00000000-0000-0000-0000-000000000001', name: 'Jogador', email: 'jogador@teste.pt',
+      role: 'player', roles: ['player'], status: 'active', jersey_number: 7, shirt_name: 'Jogador', position: 'Médio Centro',
+    }],
+    club_settings: [{ id: 1, name: 'Grupo Dramático e Sportivo de Cascais', initials: 'GDS Cascais', logo_url: EMBLEMA, home_field_id: null }],
+    tournaments: [{
+      id: 'taca-2026', name: '3ª Taça de Veteranos - Cascais 2026', season: '2026/2027', status: 'ativo',
+      rules: {
+        format: 'knockout',
+        knockout_matches: {
+          m2: { match_id: 'm2', match_number: 2, matchday: 2, round_label: 'Quartos de Final', home_placeholder: null, away_placeholder: null },
+        },
+      },
+    }],
+    tournament_groups: [{ id: 'g-taca', tournament_id: 'taca-2026', name: 'Quadro Competitivo', phase: 1 }],
+    tournament_teams: [
+      { id: 'tt-csc', tournament_id: 'taca-2026', group_id: 'g-taca', opponent_id: null, opponent: null },
+      { id: 'tt-tir', tournament_id: 'taca-2026', group_id: 'g-taca', opponent_id: 'o-tir', opponent: { id: 'o-tir', name: 'Tires', initials: 'TIR', logo_url: null } },
+    ],
+    tournament_matches: [
+      { id: 'm2', tournament_id: 'taca-2026', group_id: 'g-taca', matchday: 2, match_date: '2026-12-06', home_team_id: 'tt-csc', away_team_id: 'tt-tir', status: 'scheduled', home_score: null, away_score: null },
+    ],
+  })
+  await page.goto('/csc-vet/competicao?ver=classificacoes')
+  await expect(page.getByText('Jogo 2', { exact: true })).toBeVisible()
+  await expect(page.getByText('Tires', { exact: true }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: /Agendar/ })).toHaveCount(0)
+})
+
+/*
+  Uma prova ou um adversário do endereço que não estão nas listas não ficam
+  escondidos no estado: o select mostrava "-- Selecionar --" e gravar falhava
+  sem se ver porquê.
+*/
+test('uma prova do endereço que não existe deixa o formulário por escolher', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    tournaments: [{ id: 'taca-2026', name: '3ª Taça de Veteranos - Cascais 2026', season: '2026/2027', status: 'ativo', rules: {} }],
+    opponents: [{ id: 'o-est', name: 'Estoril Praia', initials: 'EST', logo_url: null }],
+  })
+  await page.goto('/csc-vet/events?criar=match&torneio=nao-existe&jornada=3&adversario=tambem-nao&jogo=m6')
+  await expect(page.getByText(/já não existe/)).toBeVisible()
+  await expect(page.locator('#prova-nova')).toHaveValue('')
+  await expect(page.locator('select').filter({ has: page.locator('option[value="o-est"]') }).first()).toHaveValue('')
+})
