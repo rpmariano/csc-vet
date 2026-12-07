@@ -272,7 +272,7 @@ const EventsPage: React.FC = () => {
   const [homeAway, setHomeAway] = useState<'home' | 'away' | 'neutral'>('home')
   /* A linha do quadro de onde se carregou em "Agendar" — o jogo criado ocupa-a
      em vez de nascer outra na mesma fase. */
-  const [jogoDaProvaId, setJogoDaProvaId] = useState<string | null>(null)
+  const [jogoDaProva, setJogoDaProva] = useState<{ id: string; torneio: string; jornada: string } | null>(null)
 
   const [isRecurring, setIsRecurring] = useState(false)
   const [recurrenceWeekdays, setRecurrenceWeekdays] = useState<number[]>([3]) // 0=Dom, 1=Seg, 2=Ter, 3=Qua, 4=Qui, 5=Sex, 6=Sáb
@@ -335,7 +335,7 @@ const EventsPage: React.FC = () => {
       isRecurring, recurrenceWeekdays, recurrenceEndDate, isActiveOnCreate,
     ],
     aoGravar: () => handleCreateEvent(EVENTO_FALSO),
-    aoSair: () => setViewModeTab('list'),
+    aoSair: () => { setJogoDaProva(null); setViewModeTab('list') },
     descricao: 'O evento que estás a criar ainda não foi gravado. Se saíres agora, perde-se.',
   })
 
@@ -484,6 +484,15 @@ const EventsPage: React.FC = () => {
     o evento ficou criado — o que falhou foi pô-lo na tabela, e isso resolve-se
     inscrevendo as equipas no grupo.
   */
+  /* Só ocupa a linha do quadro o jogo que continua a ser aquele: mudar a
+     prova, a jornada ou o tipo no formulário solta-o, e sair sem gravar
+     esquece-o (`aoSair`, o "Novo evento"). Senão o próximo jogo criado no
+     mesmo torneio ocupava por engano uma linha da eliminatória. */
+  const jogoDaProvaId = jogoDaProva && type === 'match' && !isFriendly
+    && tournamentId === jogoDaProva.torneio && matchday === jogoDaProva.jornada
+    ? jogoDaProva.id
+    : null
+
   const espelharNaJornada = async (evento: EventoParaJornada) => {
     const r = await sincronizarJogoNaJornada(evento)
     if (r.estado === 'sem-equipas') toast.warning(AVISO_SEM_EQUIPAS)
@@ -1007,7 +1016,7 @@ const EventsPage: React.FC = () => {
       setTournamentId('')
       setMatchday('')
       setOpponentId('')
-      setJogoDaProvaId(null)
+      setJogoDaProva(null)
       setIsFriendly(false)
       setIsActiveOnCreate(true)
       setHomeAway('home')
@@ -1236,7 +1245,8 @@ const EventsPage: React.FC = () => {
       if (hora && /^\d{2}:\d{2}$/.test(hora)) setEventTime(hora)
       const casa = searchParams.get('casa')
       if (casa === 'home' || casa === 'away' || casa === 'neutral') setHomeAway(casa)
-      setJogoDaProvaId(searchParams.get('jogo'))
+      const jogo = searchParams.get('jogo')
+      setJogoDaProva(jogo && torneio && jornada ? { id: jogo, torneio, jornada } : null)
     }
     const restantes = new URLSearchParams(searchParams)
     for (const chave of ['criar', 'torneio', 'jornada', 'adversario', 'data', 'hora', 'casa', 'jogo']) restantes.delete(chave)
@@ -1303,7 +1313,7 @@ const EventsPage: React.FC = () => {
         titulo="Eventos"
         sobrancelha={`${events.length} ${events.length === 1 ? 'evento' : 'eventos'}`}
         acoes={isCoachOrAdmin ? (
-          <BotaoCriar rotulo="Novo evento" onClick={() => { triggerHaptic('light'); setViewModeTab('create') }} />
+          <BotaoCriar rotulo="Novo evento" onClick={() => { triggerHaptic('light'); setJogoDaProva(null); setViewModeTab('create') }} />
         ) : undefined}
       />
 
