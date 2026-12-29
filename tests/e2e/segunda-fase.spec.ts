@@ -262,7 +262,7 @@ test('Sideline: com os grupos fechados, a fase final nasce sozinha com os 4 prim
   const lista = jogos.postDataJSON() as { matchday: number }[]
   expect(lista).toHaveLength(28)
   expect(new Set(lista.map(j => j.matchday)).size).toBe(7)
-  await expect(page.getByText(/a fase final foi criada/)).toBeVisible()
+  await expect(page.getByText(/Segunda fase criada/)).toBeVisible()
 })
 
 for (const [caso, fixtures] of [
@@ -374,17 +374,21 @@ test('Liga Gold: os jogos já criados recebem a jornada, a visitada e o dia ofic
     page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('/rest/v1/tournaments')),
   ])
   await page.goto('/csc-vet/competicao?ver=classificacoes')
-  const [x1, x2, novos, regras] = (await pedidos).map(r => r.postDataJSON())
+  const feitos = await pedidos
+  const [x1, x2, novos, regras] = feitos.map(r => r.postDataJSON())
+  // Dois telemóveis ao mesmo tempo: o mesmo jogo tem o mesmo id, e o repetido ignora-se.
+  expect(feitos[2].headers()['prefer']).toContain('resolution=ignore-duplicates')
+  expect(new Set(novos.map((n: { id: string }) => n.id)).size).toBe(26)
   expect(x1).toEqual({ matchday: 1, home_team_id: 'f-tor', away_team_id: 'f-csc', home_score: null, away_score: null, match_date: '2027-01-10' })
   expect(x2).toEqual({ matchday: 1, home_team_id: 'f-bpor', away_team_id: 'f-vsul', home_score: 3, away_score: 1 })
   expect(novos).toHaveLength(26)
-  expect(regras.rules).toMatchObject({ calendario_oficial_aplicado: true, segunda_fase_criada: true, promotion_spots: 4 })
+  expect(regras.rules).toMatchObject({ calendario_oficial_aplicado: 'gF', segunda_fase_criada: true, promotion_spots: 4 })
 })
 
 test('Liga Gold: a jornada mostra o dia e a hora, e o calendário não se volta a impor', async ({ page }) => {
   await montarSupabaseFalso(page, {
     ...GOLD_CRIADA,
-    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: true } }],
+    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: 'gF' } }],
     tournament_matches: [
       { ...jogo('x1', 'gF', 1, 'f-tor', 'f-csc', null), match_date: '2027-01-10' },
       // Adiado pela direção: o dia é o novo, e a hora oficial já não vale.
@@ -399,4 +403,16 @@ test('Liga Gold: a jornada mostra o dia e a hora, e o calendário não se volta 
   await expect(page.getByText('18:30')).toHaveCount(1)
   await expect(page.getByText('12/01')).toBeVisible()
   expect(escritas).toEqual([])
+})
+
+test('Liga Gold: uma fase eliminada e refeita volta a receber o calendário', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...GOLD_CRIADA,
+    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: 'gAntigo' } }],
+    tournament_matches: [{ ...jogo('x1', 'gF', 5, 'f-csc', 'f-tor', null), match_date: null as unknown as string }],
+  })
+  await semCalendarioOficial(page)
+  const mexida = page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('id=eq.x1'))
+  await page.goto('/csc-vet/competicao?ver=classificacoes')
+  expect((await mexida).postDataJSON()).toMatchObject({ matchday: 1, match_date: '2027-01-10' })
 })

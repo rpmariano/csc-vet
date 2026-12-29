@@ -64,8 +64,8 @@ export interface TournamentRules {
   promotion_spots?: number
   /** A segunda fase já foi criada pela app — não volta a nascer sozinha se a direção a eliminar. */
   segunda_fase_criada?: boolean
-  /** O calendário oficial da fase final já foi posto nos jogos — não se volta a impor sobre o que a direção mudar. */
-  calendario_oficial_aplicado?: boolean
+  /** O grupo que já recebeu o calendário oficial — não se volta a impor sobre o que a direção mudar. */
+  calendario_oficial_aplicado?: string
   /** Número de lugares de descida / taça consolação (opcional). */
   relegation_spots?: number
   min_age?: number

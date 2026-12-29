@@ -779,18 +779,20 @@ export const StandingsPage = () => {
     try {
       const criada = await garantirSegundaFaseSideline(selectedTourId)
       const calendario = await aplicarCalendarioLigaGold(selectedTourId)
-      if (calendario === 'outras-equipas') {
+      const chaveAviso = `csc_liga_gold_aviso_${selectedTourId}`
+      if (calendario === 'outras-equipas' && !sessionStorage.getItem(chaveAviso)) {
+        sessionStorage.setItem(chaveAviso, '1')
         toast.warning('As equipas da segunda fase não são as do calendário oficial da Liga Gold: os jogos ficam sem data.')
       }
       if (!criada && calendario !== 'aplicado') return
       toast.success(criada
-        ? 'Primeira fase terminada: a fase final foi criada. Confirma os apurados.'
+        ? 'Segunda fase criada. Confirma os apurados.'
         : 'Calendário oficial da Liga Gold aplicado aos jogos.')
       setFaseEscolhida(null)
       fetchTournaments()
       fetchStandingsData()
     } catch (err) {
-      toast.error('Não foi possível criar a segunda fase: ' + mensagemDeErro(err))
+      toast.error('Não foi possível preparar a segunda fase: ' + mensagemDeErro(err))
     }
   }
 
