@@ -12,11 +12,11 @@ export const APURADOS_SIDELINE = 4
  * o 2 lê-se como 4, até a criação da segunda fase gravar o número certo.
  */
 export const apuradosPorGrupo = (
-  rules: { promotion_spots?: number; format?: string } | null | undefined,
+  rules: { promotion_spots?: number; format?: string; segunda_fase_criada?: boolean } | null | undefined,
   eSideline: boolean,
 ): number => {
   const definidos = rules?.promotion_spots
-  if (eSideline && (definidos ?? 2) === 2) return APURADOS_SIDELINE
+  if (eSideline && !rules?.segunda_fase_criada && (definidos ?? 2) === 2) return APURADOS_SIDELINE
   return definidos ?? (rules?.format === 'two_phases' ? 2 : 0)
 }
 
@@ -79,11 +79,47 @@ export const gravarSegundaFase = async (fase: {
 }
 
 /**
+ * Marca a prova como já tendo tido segunda fase, para a automática não a criar
+ * outra vez se a direção eliminar a que fez à mão. A fase já existe quando
+ * isto corre, por isso uma falha aqui não a desfaz.
+ */
+export const marcarSegundaFaseCriada = async (torneioId: string): Promise<void> => {
+  const { data, error } = await supabase.from('tournaments').select('rules').eq('id', torneioId).maybeSingle()
+  if (error || !data) return
+  const { error: erroMarca } = await supabase
+    .from('tournaments').update({ rules: { ...data.rules, segunda_fase_criada: true } }).eq('id', torneioId)
+  if (erroMarca) console.error('A prova ficou sem a marca da segunda fase:', erroMarca)
+}
+
+/**
+ * Os apurados de um grupo, ou `null` se o último lugar estiver empatado de
+ * maneira que a tabela não decide. O desempate é feito par a par: com três ou
+ * mais equipas iguais, ou duas iguais em tudo, a ordem é a da consulta — e uma
+ * vaga na fase final não se dá à sorte.
+ */
+export const apuradosSemDuvida = (
+  equipas: EquipaDoGrupo[],
+  jogos: JogoDaSerie[],
+  grupoId: string,
+  rules: Parameters<typeof calcularClassificacao>[3],
+  lugares: number,
+): EquipaDoGrupo[] | null => {
+  const linhas = calcularClassificacao(equipas, jogos, grupoId, rules)
+  const passam = linhas.slice(0, lugares).map(l => l.team)
+  const corte = linhas[lugares - 1]?.p
+  if (linhas[lugares]?.p !== corte) return passam
+  if (linhas.filter(l => l.p === corte).length > 2) return null
+  const aoContrario = calcularClassificacao([...equipas].reverse(), jogos, grupoId, rules).slice(0, lugares)
+  return aoContrario.every(l => passam.some(e => e.id === l.team.id)) ? passam : null
+}
+
+/**
  * A segunda fase da Sideline cria-se sozinha: quando os dois grupos têm todos
  * os resultados, os quatro primeiros de cada um passam a uma série de oito.
  *
  * **Só com tudo lançado.** Com um resultado em falta os apurados podiam sair
- * errados, e aí fica o botão, onde a direção os confirma.
+ * errados, e aí fica o botão, onde a direção os confirma. O mesmo com um
+ * empate no último lugar de apuramento que a tabela não decide.
  *
  * **Uma vez só.** A marca nas regras da prova é posta antes de criar, num
  * UPDATE condicional: dois telemóveis abertos ao mesmo tempo não criam duas
@@ -99,18 +135,19 @@ export const garantirSegundaFaseSideline = async (torneioId: string): Promise<bo
   if (torneio.error || grupos.error || equipas.error || jogos.error || !torneio.data) return false
 
   const { season, status, rules } = torneio.data
-  if (!(season ?? '').includes('2026') || status === 'terminado' || rules?.segunda_fase_criada) return false
+  if (!/2026\/(20)?27/.test(season ?? '') || rules?.format === 'knockout' || status === 'terminado' || rules?.segunda_fase_criada) return false
 
   const series = grupos.data ?? []
   const inscritas = (equipas.data ?? []) as EquipaDoGrupo[]
   const lista = (jogos.data ?? []) as JogoDaSerie[]
   const lugares = apuradosPorGrupo(rules, true)
-  if (series.length !== 2 || series.some(g => (g.phase ?? 1) !== 1)) return false
+  if (lugares < 1 || series.length !== 2 || series.some(g => (g.phase ?? 1) !== 1)) return false
   if (series.some(g =>
     inscritas.filter(e => e.group_id === g.id).length < lugares || jogosEmFalta(inscritas, lista, g.id) > 0)) return false
 
-  const apurados = series.flatMap(g =>
-    calcularClassificacao(inscritas, lista, g.id, rules).slice(0, lugares).map(l => l.team))
+  const porGrupo = series.map(g => apuradosSemDuvida(inscritas, lista, g.id, rules, lugares))
+  if (porGrupo.some(p => p === null)) return false
+  const apurados = porGrupo.flatMap(p => p ?? [])
 
   const { data: reservada, error: erroReserva } = await supabase
     .from('tournaments')

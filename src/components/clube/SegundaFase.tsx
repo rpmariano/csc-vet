@@ -5,7 +5,7 @@ import { useClub } from '../../context/ClubContext'
 import { mensagemDeErro } from '../../lib/erros'
 import { calcularClassificacao, equipaDoTorneio, type JogoDaSerie } from '../../lib/classificacao'
 import { calendarioTodosContraTodos, jogosEmFalta, type VoltasDaFase } from '../../lib/segundaFase'
-import { gravarSegundaFase } from '../../lib/criarSegundaFase'
+import { gravarSegundaFase, marcarSegundaFaseCriada } from '../../lib/criarSegundaFase'
 import { triggerHaptic } from '../../utils/haptics'
 import { useAlteracoesPorGravar } from '../../hooks/useAlteracoesPorGravar'
 import { EcraDetalhe } from '../EcraDetalhe'
@@ -97,6 +97,7 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
         equipas: escolhidas.map(id => ({ id, opponent_id: equipas.find(e => e.id === id)?.opponent_id ?? null })),
         voltas,
       })
+      await marcarSegundaFaseCriada(torneio.id)
       toast.success('Segunda fase criada.')
       aoCriar()
     } catch (err) {

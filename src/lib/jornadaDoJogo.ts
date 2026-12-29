@@ -78,7 +78,7 @@ export const sincronizarJogoNaJornada = async (
 
   const { data: matchesExistentes, error: erroMatches } = await supabase
     .from('tournament_matches')
-    .select('id, matchday, home_team_id, away_team_id, event_id, group_id')
+    .select('id, matchday, home_team_id, away_team_id, event_id, group_id, home_score')
     .eq('tournament_id', evento.tournament_id)
   if (erroMatches) return { estado: 'erro', mensagem: erroMatches.message }
 
@@ -99,11 +99,15 @@ export const sincronizarJogoNaJornada = async (
       const doGrupo = (equipas ?? []).filter(e => e.group_id === grupo.id)
       const eu = doGrupo.find(e => e.opponent_id === null)
       const ele = doGrupo.find(e => e.opponent_id === evento.opponent_id)
-      return eu && ele ? [{ id: grupo.id as string, eu, ele, livres: livresEntre(eu.id, ele.id) }] : []
+      if (!eu || !ele) return []
+      /* Por jogar: uma linha com resultado escrito à mão, sem evento, é um jogo
+         que já se fez. */
+      const porJogar = livresEntre(eu.id, ele.id).filter(m => m.home_score === null || m.home_score === undefined)
+      return [{ id: grupo.id as string, eu, ele, porJogar }]
     })
   const escolhido = candidatos.find(c => c.id === espelhoAtual?.group_id)
-    ?? candidatos.find(c => c.livres.some(m => m.matchday === evento.matchday))
-    ?? candidatos.find(c => c.livres.length > 0)
+    ?? candidatos.find(c => c.porJogar.some(m => m.matchday === evento.matchday))
+    ?? candidatos.find(c => c.porJogar.length > 0)
     ?? candidatos[0]
   let nossa: { id: string } | undefined = escolhido?.eu
   let deles: { id: string } | undefined = escolhido?.ele
@@ -203,7 +207,15 @@ export const sincronizarJogoNaJornada = async (
 
   /* Primeiro tira-se a linha antiga: o `event_id` é único. */
   if (foraDoGrupo) {
-    const erro = await tirarEspelho()
+    /* Uma linha do calendário do grupo (o evento é que mudou de adversário)
+       fica lá, por jogar; a que só existia por causa deste jogo sai. */
+    const doCalendario = [ligado?.home_team_id, ligado?.away_team_id].every(id =>
+      (equipas ?? []).some(e => e.id === id && e.group_id === ligado?.group_id))
+    const erro = doCalendario
+      ? (await supabase.from('tournament_matches')
+          .update({ event_id: null, home_score: null, away_score: null, status: 'scheduled' })
+          .eq('id', ligado!.id)).error?.message ?? null
+      : await tirarEspelho()
     if (erro) return { estado: 'erro', mensagem: erro }
   }
 

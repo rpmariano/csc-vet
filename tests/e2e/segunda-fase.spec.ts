@@ -190,6 +190,23 @@ test('um segundo jogo contra o mesmo adversário não ocupa a linha do primeiro'
   expect(mexidas).toEqual([])
 })
 
+test('um jogo da segunda fase não apaga um resultado da primeira escrito à mão', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...COM_FASE_2,
+    // Os nossos jogos dos grupos sem evento, e a fase final ainda sem jogos.
+    tournament_matches: BASE.tournament_matches.map(m => ({ ...m, event_id: null })),
+    events: [evento('ev9', AMO, 1, null)],
+  })
+  const mexidas: string[] = []
+  page.on('request', r => {
+    if (r.method() === 'PATCH' && r.url().includes('/tournament_matches')) mexidas.push(r.url())
+  })
+  const criada = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/tournament_matches'))
+  await gravarEvento(page, 'ev9')
+  expect((await criada).postDataJSON()[0]).toMatchObject({ event_id: 'ev9', group_id: 'gF' })
+  expect(mexidas).toEqual([])
+})
+
 test('um jogo marcado antes da segunda fase passa para a linha dela', async ({ page }) => {
   await montarSupabaseFalso(page, {
     ...COM_FASE_2,
@@ -252,6 +269,11 @@ for (const [caso, fixtures] of [
   ['com um resultado em falta', {
     ...SIDELINE,
     tournament_matches: SIDELINE.tournament_matches.map(j => j.id === 'A45' ? { ...j, status: 'scheduled', home_score: null, away_score: null } : j),
+  }],
+  /* A4, A5 e A3 ganham uma à outra em roda: ficam iguais, e a ordem era a da consulta. */
+  ['com um empate a três no último lugar', {
+    ...SIDELINE,
+    tournament_matches: SIDELINE.tournament_matches.map(j => j.id === 'A35' ? { ...j, home_score: 0, away_score: 2 } : j),
   }],
   ['depois de a direção a ter eliminado', {
     ...SIDELINE,

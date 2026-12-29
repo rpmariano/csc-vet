@@ -48,10 +48,12 @@ export const calendarioTodosContraTodos = (equipas: string[], voltas: VoltasDaFa
 
 /**
  * Quantos jogos faltam para um grupo estar fechado: os pares de equipas sem
- * nenhum resultado, mais os jogos criados e por lançar.
+ * nenhum resultado.
  *
- * Não chega contar os por lançar: a série em que o clube não joga é escrita à
- * mão, jornada a jornada, e com uma só lançada estava "tudo terminado".
+ * Contam-se os pares e não os jogos por lançar: a série em que o clube não
+ * joga é escrita à mão, jornada a jornada, e com uma só lançada estava "tudo
+ * terminado". E uma linha repetida, ou contra uma equipa do outro grupo, não
+ * deixa o grupo aberto para sempre.
  */
 export const jogosEmFalta = (
   equipas: { id: string; group_id?: string | null }[],
@@ -59,10 +61,9 @@ export const jogosEmFalta = (
   grupoId: string,
 ): number => {
   const ids = equipas.filter(e => e.group_id === grupoId).map(e => e.id)
-  const doGrupo = jogos.filter(j => j.group_id === grupoId)
   const par = (a: string, b: string) => [a, b].sort().join('|')
-  const comJogo = new Set(doGrupo.map(j => par(j.home_team_id, j.away_team_id)))
-  let semJogo = 0
-  ids.forEach((a, i) => ids.slice(i + 1).forEach(b => { if (!comJogo.has(par(a, b))) semJogo++ }))
-  return semJogo + doGrupo.filter(j => j.home_score === null || j.away_score === null).length
+  const jogados = new Set(jogos
+    .filter(j => j.group_id === grupoId && j.home_score !== null && j.away_score !== null)
+    .map(j => par(j.home_team_id, j.away_team_id)))
+  return ids.reduce((n, a, i) => n + ids.slice(i + 1).filter(b => !jogados.has(par(a, b))).length, 0)
 }

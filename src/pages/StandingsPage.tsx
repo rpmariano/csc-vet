@@ -430,6 +430,7 @@ export const StandingsPage = () => {
     toast.success(hasScore ? 'Resultado registado!' : 'Jogo atualizado.')
     setEditingMatchId(null)
     fetchStandingsData()
+    if (hasScore) criarFaseFinalSeTerminou()
   }
 
   const handleDeleteMatch = async () => {
@@ -766,22 +767,28 @@ export const StandingsPage = () => {
     )
   )
 
+  /* Ao abrir a prova e a cada resultado lançado aqui: o último dos grupos é o
+     que a faz nascer. */
+  const criarFaseFinalSeTerminou = async () => {
+    if (!canManage || !isSidelineTournament) return
+    try {
+      if (!(await garantirSegundaFaseSideline(selectedTourId))) return
+      toast.success('Primeira fase terminada: a fase final foi criada com os apurados.')
+      setFaseEscolhida(null)
+      fetchTournaments()
+      fetchStandingsData()
+    } catch (err) {
+      toast.error('Não foi possível criar a segunda fase: ' + mensagemDeErro(err))
+    }
+  }
+
   useEffect(() => {
     if (!selectedTourId || !isSidelineTournament) return
     garantirSidelineVeteranos2026({ tournamentId: selectedTourId }).then(res => {
       if (res && res.totalCriados > 0) {
         fetchStandingsData()
       }
-      if (!canManage) return
-      return garantirSegundaFaseSideline(selectedTourId).then(criada => {
-        if (!criada) return
-        toast.success('Primeira fase terminada: a fase final foi criada com os apurados.')
-        setFaseEscolhida(null)
-        fetchTournaments()
-        fetchStandingsData()
-      })
-    }).catch(err => {
-      toast.error('Não foi possível criar a segunda fase: ' + mensagemDeErro(err))
+      return criarFaseFinalSeTerminou()
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTourId, isSidelineTournament, canManage])
