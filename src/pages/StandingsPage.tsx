@@ -773,7 +773,7 @@ export const StandingsPage = () => {
     if (!canManage || !isSidelineTournament) return
     try {
       if (!(await garantirSegundaFaseSideline(selectedTourId))) return
-      toast.success('Primeira fase terminada: a fase final foi criada com os apurados.')
+      toast.success('Primeira fase terminada: a fase final foi criada. Confirma os apurados.')
       setFaseEscolhida(null)
       fetchTournaments()
       fetchStandingsData()
