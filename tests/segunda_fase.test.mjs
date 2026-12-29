@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { CALENDARIO_LIGA_GOLD, EQUIPAS_LIGA_GOLD } from '../src/lib/ligaGoldCalendario.ts'
 import { calendarioTodosContraTodos, grupoComecou, jogosEmFalta } from '../src/lib/segundaFase.ts'
 
 const par = g => [g.home, g.away].sort().join('-')
@@ -49,4 +50,19 @@ test('uma fase começa no dia do primeiro jogo marcado, ou com o primeiro result
   assert.equal(grupoComecou([j(null)], 'f', dia(17)), false, 'sem datas ainda não começou')
   assert.equal(grupoComecou([j(null, 1)], 'f', dia(17)), true)
   assert.equal(grupoComecou(jogos, 'outro', dia(30)), false)
+})
+
+test('Liga Gold: 8 equipas todas contra todas, em 7 jornadas de 4 jogos', () => {
+  assert.equal(EQUIPAS_LIGA_GOLD.length, 8)
+  assert.equal(CALENDARIO_LIGA_GOLD.length, 28)
+  assert.equal(new Set(CALENDARIO_LIGA_GOLD.map(g => [g.casa, g.fora].sort().join('|'))).size, 28)
+  for (let md = 1; md <= 7; md++) {
+    const emCampo = CALENDARIO_LIGA_GOLD.filter(g => g.matchday === md).flatMap(g => [g.casa, g.fora])
+    assert.equal(new Set(emCampo).size, 8, `jornada ${md}`)
+  }
+  // Só faltam datas aos jogos em casa do Bola Cacém, como no documento; os outros são de sexta a domingo.
+  assert.deepEqual(CALENDARIO_LIGA_GOLD.filter(g => !g.data || !g.hora).map(g => g.numero), [4, 16, 24, 28])
+  for (const g of CALENDARIO_LIGA_GOLD.filter(x => x.data)) {
+    assert.ok([0, 5, 6].includes(new Date(`${g.data}T12:00:00Z`).getUTCDay()), `jogo ${g.numero}`)
+  }
 })

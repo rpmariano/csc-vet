@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient'
 import { calcularClassificacao, type EquipaDoGrupo, type JogoDaSerie } from './classificacao'
+import { equipasDaLigaGold, type EquipaComNome } from './ligaGoldSideline'
 import { calendarioTodosContraTodos, jogosEmFalta, type VoltasDaFase } from './segundaFase'
 
 /** O regulamento da Sideline 2026/27: passam quatro de cada grupo. */
@@ -115,10 +116,12 @@ export const apuradosSemDuvida = (
 }
 
 /**
- * A segunda fase da Sideline cria-se sozinha: quando os dois grupos têm todos
- * os resultados, os quatro primeiros de cada um passam a uma série de oito.
+ * A segunda fase da Sideline cria-se sozinha, com as oito equipas do
+ * calendário oficial da Liga Gold; os jogos põe-nos o
+ * `aplicarCalendarioLigaGold`.
  *
- * **Só com tudo lançado.** Com um resultado em falta os apurados podiam sair
+ * Se as fichas dos adversários não deixarem reconhecer as oito, vale a
+ * tabela: os quatro primeiros de cada grupo, **só com tudo lançado.** Com um resultado em falta os apurados podiam sair
  * errados, e aí fica o botão, onde a direção os confirma. O mesmo com um
  * empate no último lugar de apuramento que a tabela não decide.
  *
@@ -130,7 +133,7 @@ export const garantirSegundaFaseSideline = async (torneioId: string): Promise<bo
   const [torneio, grupos, equipas, jogos] = await Promise.all([
     supabase.from('tournaments').select('id, season, status, rules').eq('id', torneioId).maybeSingle(),
     supabase.from('tournament_groups').select('id, name, phase').eq('tournament_id', torneioId).order('name'),
-    supabase.from('tournament_teams').select('id, group_id, opponent_id, points_carryover').eq('tournament_id', torneioId),
+    supabase.from('tournament_teams').select('id, group_id, opponent_id, points_carryover, opponent:opponents(name, initials)').eq('tournament_id', torneioId),
     supabase.from('tournament_matches').select('group_id, status, home_team_id, away_team_id, home_score, away_score').eq('tournament_id', torneioId),
   ])
   if (torneio.error || grupos.error || equipas.error || jogos.error || !torneio.data) return false
@@ -139,14 +142,15 @@ export const garantirSegundaFaseSideline = async (torneioId: string): Promise<bo
   if (!/2026\D+(20)?27/.test(season ?? '') || rules?.format === 'knockout' || status === 'terminado' || rules?.segunda_fase_criada) return false
 
   const series = grupos.data ?? []
-  const inscritas = (equipas.data ?? []) as EquipaDoGrupo[]
+  const inscritas = (equipas.data ?? []) as unknown as (EquipaDoGrupo & EquipaComNome)[]
   const lista = (jogos.data ?? []) as JogoDaSerie[]
   const lugares = apuradosPorGrupo(rules, true)
   if (lugares < 1 || series.length !== 2 || series.some(g => (g.phase ?? 1) !== 1)) return false
-  if (series.some(g =>
+  const oficiais = equipasDaLigaGold(inscritas)
+  if (!oficiais && series.some(g =>
     inscritas.filter(e => e.group_id === g.id).length < lugares || jogosEmFalta(inscritas, lista, g.id) > 0)) return false
 
-  const porGrupo = series.map(g => apuradosSemDuvida(inscritas, lista, g.id, rules, lugares))
+  const porGrupo = oficiais ? [[...oficiais.values()]] : series.map(g => apuradosSemDuvida(inscritas, lista, g.id, rules, lugares))
   if (porGrupo.some(p => p === null)) return false
   const apurados = porGrupo.flatMap(p => p ?? [])
 
@@ -159,7 +163,7 @@ export const garantirSegundaFaseSideline = async (torneioId: string): Promise<bo
   if (erroReserva || !reservada?.length) return false
 
   try {
-    await gravarSegundaFase({ torneioId, nome: 'Fase Final', equipas: apurados, voltas: 1 })
+    await gravarSegundaFase({ torneioId, nome: oficiais ? 'Liga Gold' : 'Fase Final', equipas: apurados, voltas: oficiais ? 0 : 1 })
     return true
   } catch (err) {
     await supabase.from('tournaments').update({ rules }).eq('id', torneioId)

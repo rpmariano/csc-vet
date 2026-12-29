@@ -317,3 +317,86 @@ for (const [dia, fase, adversario] of [
     await expect(cartao).toContainText(adversario)
   })
 }
+
+/* ── O calendário oficial da Liga Gold ────────────────────────────────── */
+
+const GOLD = (() => {
+  const nomes: [string, string, string, string][] = [
+    ['gA', 'bpor', 'G.D. Banco de Portugal', 'BPOR'], ['gA', 'vsul', 'Veteranos do Sul', 'VSUL'],
+    ['gA', 'cam', 'G.D. Águias Camarate', 'CAM'], ['gA', 'dsp', 'DS Private T. V.', 'DSP'], ['gA', 'tir', 'URD Tires', 'TIR'],
+    ['gB', 'tor', 'A.F.D. Torre', 'TOR'], ['gB', 'tec', 'Técnico F.C.', 'TEC'],
+    ['gB', 'bcac', 'A. Bola Cacém', 'BCAC'], ['gB', 'amo', 'Amora FC', 'AMO'],
+  ]
+  const adversarios = nomes.map(([, id, name, initials]) => ({ id: `o-${id}`, name, initials, logo_url: null }))
+  return {
+    ...SIDELINE,
+    opponents: adversarios,
+    tournament_teams: [equipa('csc', 'gB', null), ...nomes.map(([g, id], i) => equipa(id, g, adversarios[i]))],
+    tournament_matches: [] as ReturnType<typeof jogo>[],
+  }
+})()
+const APURADAS = ['csc', 'bpor', 'vsul', 'cam', 'dsp', 'tor', 'tec', 'bcac']
+const GOLD_CRIADA = {
+  ...GOLD,
+  tournaments: [{ ...GOLD.tournaments[0], rules: { format: 'two_phases', promotion_spots: 4, segunda_fase_criada: true } }],
+  tournament_groups: [...GOLD.tournament_groups, { id: 'gF', tournament_id: 't1', name: 'Fase Final', phase: 2 }],
+  tournament_teams: [
+    ...GOLD.tournament_teams,
+    ...APURADAS.map(id => ({ ...GOLD.tournament_teams.find(t => t.id === id)!, id: `f-${id}`, group_id: 'gF' })),
+  ],
+}
+
+test('Liga Gold: a fase nasce com as 8 equipas do calendário oficial, sem esperar pelos resultados', async ({ page }) => {
+  await montarSupabaseFalso(page, GOLD)
+  await comGrupoNovo(page)
+  await semCalendarioOficial(page)
+  const equipas = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/tournament_teams'))
+  await page.goto('/csc-vet/competicao?ver=classificacoes')
+  expect((await equipas).postDataJSON().map((e: { opponent_id: string | null }) => e.opponent_id ?? 'o-csc').sort())
+    .toEqual(APURADAS.map(id => `o-${id}`).sort())
+})
+
+test('Liga Gold: os jogos já criados recebem a jornada, a visitada e o dia oficiais', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...GOLD_CRIADA,
+    tournament_matches: [
+      // Ao contrário e noutra jornada: Torre - Cascais é o jogo 2, a 10 de janeiro.
+      { ...jogo('x1', 'gF', 5, 'f-csc', 'f-tor', null), match_date: null as unknown as string },
+      // Já jogado: os golos trocam com as equipas e o dia fica.
+      { ...jogo('x2', 'gF', 6, 'f-vsul', 'f-bpor', [1, 3]), match_date: '2027-01-07' },
+    ],
+  })
+  await semCalendarioOficial(page)
+  const mexida = (id: string) => page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes(`id=eq.${id}`))
+  const pedidos = Promise.all([
+    mexida('x1'), mexida('x2'),
+    page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/tournament_matches')),
+    page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('/rest/v1/tournaments')),
+  ])
+  await page.goto('/csc-vet/competicao?ver=classificacoes')
+  const [x1, x2, novos, regras] = (await pedidos).map(r => r.postDataJSON())
+  expect(x1).toEqual({ matchday: 1, home_team_id: 'f-tor', away_team_id: 'f-csc', home_score: null, away_score: null, match_date: '2027-01-10' })
+  expect(x2).toEqual({ matchday: 1, home_team_id: 'f-bpor', away_team_id: 'f-vsul', home_score: 3, away_score: 1 })
+  expect(novos).toHaveLength(26)
+  expect(regras.rules).toMatchObject({ calendario_oficial_aplicado: true, segunda_fase_criada: true, promotion_spots: 4 })
+})
+
+test('Liga Gold: a jornada mostra o dia e a hora, e o calendário não se volta a impor', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...GOLD_CRIADA,
+    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: true } }],
+    tournament_matches: [
+      { ...jogo('x1', 'gF', 1, 'f-tor', 'f-csc', null), match_date: '2027-01-10' },
+      // Adiado pela direção: o dia é o novo, e a hora oficial já não vale.
+      { ...jogo('x3', 'gF', 1, 'f-cam', 'f-tec', null), match_date: '2027-01-12' },
+    ],
+  })
+  await semCalendarioOficial(page)
+  const escritas: string[] = []
+  page.on('request', r => { if (['POST', 'PATCH'].includes(r.method()) && /tournament/.test(r.url())) escritas.push(r.url()) })
+  await abrir(page)
+  await expect(page.getByText('10/01')).toBeVisible()
+  await expect(page.getByText('18:30')).toHaveCount(1)
+  await expect(page.getByText('12/01')).toBeVisible()
+  expect(escritas).toEqual([])
+})
