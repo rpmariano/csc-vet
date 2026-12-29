@@ -72,6 +72,13 @@ const COM_FASE_2 = {
   ],
 }
 
+/** A base devolve o id do grupo criado; o mock devolvia o do primeiro que existe. */
+const comGrupoNovo = (page: Page) =>
+  page.route('**/rest/v1/tournament_groups*', route =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'gNovo' }) })
+      : route.fallback())
+
 const abrir = async (page: Page) => {
   await page.goto('/csc-vet/competicao?ver=classificacoes')
   await expect(page.locator('table').first()).toBeVisible()
@@ -79,6 +86,7 @@ const abrir = async (page: Page) => {
 
 test('cria a segunda fase com os apurados dos dois grupos, todos contra todos', async ({ page }) => {
   await montarSupabaseFalso(page, BASE)
+  await comGrupoNovo(page)
   await abrir(page)
   await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
 
@@ -98,7 +106,7 @@ test('cria a segunda fase com os apurados dos dois grupos, todos contra todos', 
   const ids = new Set(equipas.map((e: { id: string }) => e.id))
   expect(jogos).toHaveLength(6)
   for (const j of jogos) {
-    expect(j.group_id).toBe(grupo[0].id)
+    expect(j.group_id).toBe('gNovo')
     expect(ids.has(j.home_team_id) && ids.has(j.away_team_id)).toBe(true)
   }
   await expect(page.getByText('Segunda fase criada.')).toBeVisible()
@@ -162,3 +170,125 @@ test('editar um jogo da primeira fase mantém-no no grupo dela', async ({ page }
   expect(pedido.url()).toContain('id=eq.m4')
   expect(pedido.postDataJSON()).toMatchObject({ group_id: 'gB', home_team_id: 'b1', away_team_id: 'b2' })
 })
+
+/* ── Um evento não apaga o resultado de outro ─────────────────────────── */
+
+const gravarEvento = async (page: Page, id: string) => {
+  await page.goto(`/csc-vet/events?convocatoria=${id}&editar=1`)
+  await page.getByRole('button', { name: /^(Guardar|Gravar)/ }).first().click()
+}
+
+test('um segundo jogo contra o mesmo adversário não ocupa a linha do primeiro', async ({ page }) => {
+  await montarSupabaseFalso(page, { ...BASE, events: [...BASE.events, evento('ev9', AMO, 1, null)] })
+  const mexidas: string[] = []
+  page.on('request', r => {
+    if (r.method() === 'PATCH' && r.url().includes('/tournament_matches')) mexidas.push(r.url())
+  })
+  const criada = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/tournament_matches'))
+  await gravarEvento(page, 'ev9')
+  expect((await criada).postDataJSON()[0]).toMatchObject({ event_id: 'ev9', group_id: 'gB' })
+  expect(mexidas).toEqual([])
+})
+
+test('um jogo da segunda fase não apaga um resultado da primeira escrito à mão', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...COM_FASE_2,
+    // Os nossos jogos dos grupos sem evento, e a fase final ainda sem jogos.
+    tournament_matches: BASE.tournament_matches.map(m => ({ ...m, event_id: null })),
+    events: [evento('ev9', AMO, 1, null)],
+  })
+  const mexidas: string[] = []
+  page.on('request', r => {
+    if (r.method() === 'PATCH' && r.url().includes('/tournament_matches')) mexidas.push(r.url())
+  })
+  const criada = page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/tournament_matches'))
+  await gravarEvento(page, 'ev9')
+  expect((await criada).postDataJSON()[0]).toMatchObject({ event_id: 'ev9', group_id: 'gF' })
+  expect(mexidas).toEqual([])
+})
+
+test('um jogo marcado antes da segunda fase passa para a linha dela', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...COM_FASE_2,
+    tournament_matches: [
+      ...COM_FASE_2.tournament_matches,
+      jogo('perdida', 'gB', 1, 'b1', 'a1', null, 'ev9'),
+      jogo('n3', 'gF', 2, 'f1', 'f3', null),
+    ],
+    events: [...BASE.events, evento('ev9', JAN, 2, null)],
+  })
+  const apagada = page.waitForRequest(r => r.method() === 'DELETE' && r.url().includes('/tournament_matches'))
+  const adotada = page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('id=eq.n3'))
+  await gravarEvento(page, 'ev9')
+  expect((await apagada).url()).toContain('id=eq.perdida')
+  expect((await adotada).postDataJSON()).toMatchObject({ event_id: 'ev9', group_id: 'gF', home_team_id: 'f1', away_team_id: 'f3' })
+})
+
+/* ── A da Sideline cria-se sozinha ────────────────────────────────────── */
+
+/** Dois grupos de cinco, com tudo jogado: ganha sempre a de número mais baixo. */
+const SIDELINE = (() => {
+  const equipas = ['A', 'B'].flatMap(g => [1, 2, 3, 4, 5].map(n => {
+    const o = g === 'B' && n === 1 ? null : { ...adv(n, `${g}${n}`), id: `o${g}${n}` }
+    return equipa(`${g}${n}`, `g${g}`, o)
+  }))
+  const jogos = ['A', 'B'].flatMap(g => [1, 2, 3, 4, 5].flatMap(a => [1, 2, 3, 4, 5].filter(b => b > a)
+    .map(b => jogo(`${g}${a}${b}`, `g${g}`, 1, `${g}${a}`, `${g}${b}`, [2, 0]))))
+  return {
+    ...BASE,
+    tournaments: [{ ...BASE.tournaments[0], name: 'Liga Masters +35', organizer_name: 'Sideline Events' }],
+    tournament_teams: equipas, tournament_matches: jogos, events: [],
+  }
+})()
+
+const semCalendarioOficial = (page: Page) =>
+  page.addInitScript(() => sessionStorage.setItem('csc_sideline_2026_grupob_synced', '1'))
+
+test('Sideline: com os grupos fechados, a fase final nasce sozinha com os 4 primeiros de cada um', async ({ page }) => {
+  await montarSupabaseFalso(page, SIDELINE)
+  await comGrupoNovo(page)
+  await semCalendarioOficial(page)
+  const escrita = (metodo: string, tabela: string) =>
+    page.waitForRequest(r => r.method() === metodo && r.url().includes(`/rest/v1/${tabela}`))
+  const pedidos = Promise.all([escrita('PATCH', 'tournaments'), escrita('POST', 'tournament_teams'), escrita('POST', 'tournament_matches')])
+  await page.goto('/csc-vet/competicao?ver=classificacoes')
+  const [regras, equipas, jogos] = await pedidos
+
+  // Reserva condicional: dois telemóveis abertos não criam duas fases.
+  expect(decodeURIComponent(regras.url())).toContain('rules->>segunda_fase_criada=is.null')
+  expect(regras.postDataJSON().rules).toMatchObject({ promotion_spots: 4, segunda_fase_criada: true })
+  expect(equipas.postDataJSON().map((e: { opponent_id: string | null }) => e.opponent_id ?? 'nós').sort())
+    .toEqual(['nós', 'oA1', 'oA2', 'oA3', 'oA4', 'oB2', 'oB3', 'oB4'].sort())
+  const lista = jogos.postDataJSON() as { matchday: number }[]
+  expect(lista).toHaveLength(28)
+  expect(new Set(lista.map(j => j.matchday)).size).toBe(7)
+  await expect(page.getByText(/a fase final foi criada/)).toBeVisible()
+})
+
+for (const [caso, fixtures] of [
+  ['com um resultado em falta', {
+    ...SIDELINE,
+    tournament_matches: SIDELINE.tournament_matches.map(j => j.id === 'A45' ? { ...j, status: 'scheduled', home_score: null, away_score: null } : j),
+  }],
+  /* A4, A5 e A3 ganham uma à outra em roda: ficam iguais, e a ordem era a da consulta. */
+  ['com um empate a três no último lugar', {
+    ...SIDELINE,
+    tournament_matches: SIDELINE.tournament_matches.map(j => j.id === 'A35' ? { ...j, home_score: 0, away_score: 2 } : j),
+  }],
+  ['depois de a direção a ter eliminado', {
+    ...SIDELINE,
+    tournaments: [{ ...SIDELINE.tournaments[0], rules: { format: 'two_phases', promotion_spots: 4, segunda_fase_criada: true } }],
+  }],
+] as const) {
+  test(`Sideline: ${caso}, não se cria sozinha e fica o botão com os 8 marcados`, async ({ page }) => {
+    await montarSupabaseFalso(page, fixtures as unknown as typeof BASE)
+    await semCalendarioOficial(page)
+    const escritas: string[] = []
+    page.on('request', r => { if (['POST', 'PATCH'].includes(r.method()) && /tournament/.test(r.url())) escritas.push(r.url()) })
+    await abrir(page)
+    await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
+    await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(8)
+    await expect(page.getByText('8 equipas · 7 jornadas · 28 jogos')).toBeVisible()
+    expect(escritas).toEqual([])
+  })
+}

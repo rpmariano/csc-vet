@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { calendarioTodosContraTodos } from '../src/lib/segundaFase.ts'
+import { calendarioTodosContraTodos, jogosEmFalta } from '../src/lib/segundaFase.ts'
 
 const par = g => [g.home, g.away].sort().join('-')
 
@@ -30,4 +30,12 @@ test('a segunda volta troca o campo e continua a numeração das jornadas', () =
 
 test('sem voltas não gera jogos', () => {
   assert.deepEqual(calendarioTodosContraTodos(['a', 'b', 'c', 'd'], 0), [])
+})
+
+test('um grupo só está fechado com todos os pares jogados, e não só os jogos criados', () => {
+  const equipas = ['a', 'b', 'c'].map(id => ({ id, group_id: 'g' }))
+  const j = (home_team_id, away_team_id, golos) => ({ group_id: 'g', home_team_id, away_team_id, home_score: golos, away_score: golos })
+  assert.equal(jogosEmFalta(equipas, [j('a', 'b', 1)], 'g'), 2, 'uma jornada lançada não fecha o grupo')
+  assert.equal(jogosEmFalta(equipas, [j('a', 'b', 1), j('c', 'a', 0), j('b', 'c', null)], 'g'), 1)
+  assert.equal(jogosEmFalta(equipas, [j('a', 'b', 1), j('c', 'a', 0), j('b', 'c', 2)], 'g'), 0)
 })

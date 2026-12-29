@@ -45,3 +45,25 @@ export const calendarioTodosContraTodos = (equipas: string[], voltas: VoltasDaFa
     ...primeira.map(g => ({ matchday: g.matchday + jornadas, home: g.away, away: g.home })),
   ]
 }
+
+/**
+ * Quantos jogos faltam para um grupo estar fechado: os pares de equipas sem
+ * nenhum resultado.
+ *
+ * Contam-se os pares e não os jogos por lançar: a série em que o clube não
+ * joga é escrita à mão, jornada a jornada, e com uma só lançada estava "tudo
+ * terminado". E uma linha repetida, ou contra uma equipa do outro grupo, não
+ * deixa o grupo aberto para sempre.
+ */
+export const jogosEmFalta = (
+  equipas: { id: string; group_id?: string | null }[],
+  jogos: { group_id: string; home_team_id: string; away_team_id: string; home_score: number | null; away_score: number | null }[],
+  grupoId: string,
+): number => {
+  const ids = equipas.filter(e => e.group_id === grupoId).map(e => e.id)
+  const par = (a: string, b: string) => [a, b].sort().join('|')
+  const jogados = new Set(jogos
+    .filter(j => j.group_id === grupoId && j.home_score !== null && j.away_score !== null)
+    .map(j => par(j.home_team_id, j.away_team_id)))
+  return ids.reduce((n, a, i) => n + ids.slice(i + 1).filter(b => !jogados.has(par(a, b))).length, 0)
+}

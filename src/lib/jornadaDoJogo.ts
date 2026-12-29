@@ -76,30 +76,42 @@ export const sincronizarJogoNaJornada = async (
   const erroLeitura = erroGrupos ?? erroEquipas
   if (erroLeitura) return { estado: 'erro', mensagem: erroLeitura.message }
 
-  /* O grupo é aquele onde estamos nós **e** o adversário: num torneio com
-     fases, o mesmo adversário pode aparecer em duas, e a jornada é a do
-     grupo em que os dois se encontram. Com mais do que um, ganha a fase mais
-     adiantada — **menos quando o jogo já tem linha**: aí fica no grupo dela.
-     Corrigir a ficha de um jogo da primeira fase contra quem também se apurou
-     punha na linha antiga as equipas da segunda, e o jogo saía das duas
-     tabelas. */
-  const jaNoGrupo = (g: { id: string }) => (g.id === espelhoAtual?.group_id ? 1 : 0)
-  const porFase = [...(grupos ?? [])].sort((a, b) =>
-    jaNoGrupo(b) - jaNoGrupo(a) || (b.phase ?? 1) - (a.phase ?? 1))
-  let nossa: { id: string } | undefined
-  let deles: { id: string } | undefined
-  let grupoId: string | undefined
-  for (const grupo of porFase) {
-    const doGrupo = (equipas ?? []).filter(e => e.group_id === grupo.id)
-    const eu = doGrupo.find(e => e.opponent_id === null)
-    const ele = doGrupo.find(e => e.opponent_id === evento.opponent_id)
-    if (eu && ele) {
-      nossa = eu
-      deles = ele
-      grupoId = grupo.id
-      break
-    }
-  }
+  const { data: matchesExistentes, error: erroMatches } = await supabase
+    .from('tournament_matches')
+    .select('id, matchday, home_team_id, away_team_id, event_id, group_id, home_score')
+    .eq('tournament_id', evento.tournament_id)
+  if (erroMatches) return { estado: 'erro', mensagem: erroMatches.message }
+
+  /* **Uma linha com o evento de outro jogo não se toca.** Com o mesmo
+     adversário nas duas fases, o segundo jogo adotava a linha do primeiro e
+     apagava-lhe o resultado. */
+  const livresEntre = (a: string, b: string) => (matchesExistentes ?? []).filter(m =>
+    (!m.event_id || m.event_id === evento.id) &&
+    ((m.home_team_id === a && m.away_team_id === b) || (m.home_team_id === b && m.away_team_id === a)))
+
+  /* O grupo é aquele onde estamos nós **e** o adversário. Com mais do que um —
+     um torneio com fases —, por esta ordem: o da linha que o jogo já tem; o
+     que tem este confronto por jogar na mesma jornada (um jogo em atraso da
+     primeira fase); o que o tem por jogar noutra; e a fase mais adiantada. */
+  const candidatos = [...(grupos ?? [])]
+    .sort((a, b) => (b.phase ?? 1) - (a.phase ?? 1))
+    .flatMap(grupo => {
+      const doGrupo = (equipas ?? []).filter(e => e.group_id === grupo.id)
+      const eu = doGrupo.find(e => e.opponent_id === null)
+      const ele = doGrupo.find(e => e.opponent_id === evento.opponent_id)
+      if (!eu || !ele) return []
+      /* Por jogar: uma linha com resultado escrito à mão, sem evento, é um jogo
+         que já se fez. */
+      const porJogar = livresEntre(eu.id, ele.id).filter(m => m.home_score === null || m.home_score === undefined)
+      return [{ id: grupo.id as string, eu, ele, porJogar }]
+    })
+  const escolhido = candidatos.find(c => c.id === espelhoAtual?.group_id)
+    ?? candidatos.find(c => c.porJogar.some(m => m.matchday === evento.matchday))
+    ?? candidatos.find(c => c.porJogar.length > 0)
+    ?? candidatos[0]
+  let nossa: { id: string } | undefined = escolhido?.eu
+  let deles: { id: string } | undefined = escolhido?.ele
+  let grupoId: string | undefined = escolhido?.id
 
   if (!nossa || !deles || !grupoId) {
     const eu = (equipas ?? []).find(e => e.opponent_id === null)
@@ -107,7 +119,7 @@ export const sincronizarJogoNaJornada = async (
     if (eu && ele) {
       nossa = eu
       deles = ele
-      grupoId = eu.group_id ?? ele.group_id ?? porFase[0]?.id
+      grupoId = eu.group_id ?? ele.group_id ?? grupos?.[0]?.id
     }
   }
 
@@ -116,21 +128,14 @@ export const sincronizarJogoNaJornada = async (
     return { estado: 'sem-equipas' }
   }
 
-  // Buscar todos os jogos existentes deste torneio para encontrar o jogo correspondente
-  const { data: matchesExistentes, error: erroMatches } = await supabase
-    .from('tournament_matches')
-    .select('id, matchday, home_team_id, away_team_id, event_id, group_id')
-    .eq('tournament_id', evento.tournament_id)
-  if (erroMatches) return { estado: 'erro', mensagem: erroMatches.message }
+  /* A linha que o jogo já tem — a não ser que esteja num grupo onde os dois
+     não se encontram: um jogo marcado contra um apurado do outro grupo antes
+     de haver segunda fase ficou no nosso. Passa para a linha da fase certa. */
+  const ligado = (matchesExistentes || []).find(m => m.event_id === evento.id)
+  const foraDoGrupo = Boolean(ligado?.group_id && escolhido && !candidatos.some(c => c.id === ligado.group_id))
+  const jaLigado = foraDoGrupo ? undefined : ligado
 
-  // 1) Já associado a este evento
-  const jaLigado = (matchesExistentes || []).find(m => m.event_id === evento.id)
-
-  // 2) Correspondência pelas duas equipas (nossa e adversário, em casa ou fora)
-  const confrontos = (matchesExistentes || []).filter(m =>
-    (m.home_team_id === nossa.id && m.away_team_id === deles.id) ||
-    (m.home_team_id === deles.id && m.away_team_id === nossa.id)
-  )
+  const confrontos = livresEntre(nossa.id, deles.id).filter(m => m.id !== ligado?.id)
 
   /* Agendado a partir de uma linha do quadro: é essa que se adota. Um jogo de
      eliminatória ainda por definir (o "VENCEDOR JOGO 2") não tem as nossas
@@ -147,7 +152,6 @@ export const sincronizarJogoNaJornada = async (
   const aMao = jaLigado
     || daProva
     || (evento.matchday ? confrontos.find(m => m.matchday === evento.matchday) : null)
-    || confrontos.find(m => !m.event_id)
     || confrontos[0]
 
   if (!evento.matchday && !aMao) {
@@ -200,6 +204,20 @@ export const sincronizarJogoNaJornada = async (
   }
 
   let matchIdFinal: string | null = null
+
+  /* Primeiro tira-se a linha antiga: o `event_id` é único. */
+  if (foraDoGrupo) {
+    /* Uma linha do calendário do grupo (o evento é que mudou de adversário)
+       fica lá, por jogar; a que só existia por causa deste jogo sai. */
+    const doCalendario = [ligado?.home_team_id, ligado?.away_team_id].every(id =>
+      (equipas ?? []).some(e => e.id === id && e.group_id === ligado?.group_id))
+    const erro = doCalendario
+      ? (await supabase.from('tournament_matches')
+          .update({ event_id: null, home_score: null, away_score: null, status: 'scheduled' })
+          .eq('id', ligado!.id)).error?.message ?? null
+      : await tirarEspelho()
+    if (erro) return { estado: 'erro', mensagem: erro }
+  }
 
   if (matchAlvo) {
     const { error } = await supabase.from('tournament_matches').update(linha).eq('id', matchAlvo.id)

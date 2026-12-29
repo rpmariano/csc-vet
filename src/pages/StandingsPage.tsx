@@ -30,6 +30,7 @@ import {
   determinarVencedorKnockout,
 } from '../lib/tacaVeteranos2026'
 import { SegundaFase } from '../components/clube/SegundaFase'
+import { apuradosPorGrupo, garantirSegundaFaseSideline } from '../lib/criarSegundaFase'
 import { garantirSidelineVeteranos2026 } from '../lib/sidelineVeteranos2026'
 import { useAlteracoesPorGravar } from '../hooks/useAlteracoesPorGravar'
 import { UnsavedChangesModal } from '../components/UnsavedChangesModal'
@@ -303,7 +304,12 @@ export const StandingsPage = () => {
         const outra = nossas.has(m.home_team_id) ? m.away_team_id : m.home_team_id
         return loadedTeams.find(t => t.id === outra)?.opponent_id ?? null
       }
-      const nossosJogos = loadedMatches.filter(m => nossas.has(m.home_team_id) || nossas.has(m.away_team_id))
+      /* As fases por ordem: com um evento que sirva a duas linhas, ganha a que
+         se jogou primeiro. */
+      const faseDe = (m: any): number => groupsRes.data?.find(g => g.id === m.group_id)?.phase ?? 1
+      const nossosJogos = loadedMatches
+        .filter(m => nossas.has(m.home_team_id) || nossas.has(m.away_team_id))
+        .sort((a, b) => faseDe(a) - faseDe(b))
 
       for (const m of nossosJogos) {
         if (!m.event_id) {
@@ -424,6 +430,7 @@ export const StandingsPage = () => {
     toast.success(hasScore ? 'Resultado registado!' : 'Jogo atualizado.')
     setEditingMatchId(null)
     fetchStandingsData()
+    if (hasScore) criarFaseFinalSeTerminou()
   }
 
   const handleDeleteMatch = async () => {
@@ -760,15 +767,33 @@ export const StandingsPage = () => {
     )
   )
 
+  /* Ao abrir a prova e a cada resultado lançado aqui: o último dos grupos é o
+     que a faz nascer. */
+  const criarFaseFinalSeTerminou = async () => {
+    if (!canManage || !isSidelineTournament) return
+    try {
+      if (!(await garantirSegundaFaseSideline(selectedTourId))) return
+      toast.success('Primeira fase terminada: a fase final foi criada com os apurados.')
+      setFaseEscolhida(null)
+      fetchTournaments()
+      fetchStandingsData()
+    } catch (err) {
+      toast.error('Não foi possível criar a segunda fase: ' + mensagemDeErro(err))
+    }
+  }
+
   useEffect(() => {
     if (!selectedTourId || !isSidelineTournament) return
     garantirSidelineVeteranos2026({ tournamentId: selectedTourId }).then(res => {
       if (res && res.totalCriados > 0) {
         fetchStandingsData()
       }
+      return criarFaseFinalSeTerminou()
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedTourId, isSidelineTournament])
+  }, [selectedTourId, isSidelineTournament, canManage])
+
+  const apurados = apuradosPorGrupo(selectedTournament?.rules, isSidelineTournament)
 
   return (
     <div className="space-y-4">
@@ -1295,7 +1320,7 @@ export const StandingsPage = () => {
                       </p>
                       <p className="text-[10.5px] text-white/65 mt-0.5">
                         Desempate por {rules.tiebreaker === 'head_to_head' ? 'Confronto direto' : rules.tiebreaker === 'goal_difference' ? 'Diferença de golos' : 'Golos marcados'}
-                        {rules.format === 'two_phases' ? ` · Apuram-se os ${rules.promotion_spots ?? 2} primeiros` : ''}
+                        {rules.format === 'two_phases' ? ` · Apuram-se os ${apurados} primeiros` : ''}
                       </p>
                     </div>
                     <div className="bg-white/5 rounded-xl p-2.5">
@@ -1419,7 +1444,7 @@ export const StandingsPage = () => {
                       <tbody>
                         {standings.map((s, index) => {
                           const { sigla: tName, logo, eOClube: isCSC } = equipaDoTorneio(s.team, clubSettings)
-                          const promotionSpots = !temApuramento ? 0 : selectedTournament?.rules?.promotion_spots ?? (selectedTournament?.rules?.format === 'two_phases' ? 2 : 0)
+                          const promotionSpots = temApuramento ? apurados : 0
                           const relegationSpots = temApuramento ? selectedTournament?.rules?.relegation_spots ?? 0 : 0
                           const isPromoted = promotionSpots > 0 && index < promotionSpots
                           const isRelegated = relegationSpots > 0 && index >= standings.length - relegationSpots
@@ -1494,11 +1519,11 @@ export const StandingsPage = () => {
                   </div>
 
                   {/* Legenda de Apuramento / Fase Final */}
-                  {temApuramento && ((selectedTournament?.rules?.promotion_spots ?? 0) > 0 || selectedTournament?.rules?.format === 'two_phases') && (
+                  {temApuramento && apurados > 0 && (
                     <div className="px-4 py-2 bg-white/[0.03] border-t border-white/6 flex items-center gap-3 text-[10px] text-white/60">
                       <div className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-csc-verde-texto shrink-0" />
-                        <span>Apuramento para Fase Final ({selectedTournament?.rules?.promotion_spots ?? 2} primeiros)</span>
+                        <span>Apuramento para Fase Final ({apurados} primeiros)</span>
                       </div>
                       {(selectedTournament?.rules?.relegation_spots ?? 0) > 0 && (
                         <div className="flex items-center gap-1.5 ml-auto">
@@ -2299,6 +2324,7 @@ export const StandingsPage = () => {
           grupos={groups}
           equipas={teams}
           jogos={matches}
+          lugares={apurados}
           aoFechar={() => setSegundaFaseAberta(false)}
           aoCriar={() => { setSegundaFaseAberta(false); setFaseEscolhida(null); fetchStandingsData() }}
         />

@@ -62,6 +62,8 @@ export interface TournamentRules {
   knockout_starting_round?: KnockoutRoundKey
   /** Número de lugares que se apuram para a fase final ou playoff (ex: 2 ou 4 primeiros). */
   promotion_spots?: number
+  /** A segunda fase já foi criada pela app — não volta a nascer sozinha se a direção a eliminar. */
+  segunda_fase_criada?: boolean
   /** Número de lugares de descida / taça consolação (opcional). */
   relegation_spots?: number
   min_age?: number
@@ -168,7 +170,7 @@ export const DEFAULT_TOURNAMENT_RULES: TournamentRules = {
 
 /**
  * Regras oficiais da Liga Sideline Events (Liga Masters +35):
- * - Formato: 2 Fases (Grupos + Fase Final com apuramento dos 2 primeiros de cada grupo)
+ * - Formato: 2 Fases (Grupos + Fase Final com apuramento dos 4 primeiros de cada grupo)
  * - Critério de Desempate: Confronto Direto
  * - Idades: Mínimo 35 anos, com até 3 exceções (mínimo 30 anos)
  * - Plantel: Máximo 40 inscritos, 18 convocados por jogo
@@ -181,7 +183,7 @@ export const DEFAULT_TOURNAMENT_RULES: TournamentRules = {
 export const DEFAULT_SIDELINE_TOURNAMENT_RULES: TournamentRules = {
   ...DEFAULT_TOURNAMENT_RULES,
   format: 'two_phases',
-  promotion_spots: 2,
+  promotion_spots: 4,
   referee_entity: 'Sideline Events',
   walkover_score: '3-0',
 }
