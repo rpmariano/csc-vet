@@ -297,3 +297,23 @@ for (const [caso, fixtures] of [
     expect((await marca).postDataJSON().rules).toMatchObject({ promotion_spots: 4, segunda_fase_criada: true })
   })
 }
+
+/* ── A Home muda de fase no dia do primeiro jogo ──────────────────────── */
+
+for (const [dia, fase, adversario] of [
+  ['2026-11-16', 'Grupo B', 'FER'],
+  ['2026-11-17', 'Fase Final', 'JAN'],
+] as const) {
+  test(`Home: a ${dia}, com o primeiro jogo a 17 de novembro, a classificação é a de ${fase}`, async ({ page }) => {
+    await page.clock.setFixedTime(new Date(`${dia}T10:00:00`))
+    await montarSupabaseFalso(page, {
+      ...COM_FASE_2,
+      tournament_matches: COM_FASE_2.tournament_matches.map(m =>
+        m.group_id === 'gF' ? { ...m, match_date: m.id === 'n1' ? '2026-11-17' : null } : m),
+    })
+    await page.goto('/csc-vet/')
+    const cartao = page.locator('a[href*="ver=classificacoes&torneio=t1"]')
+    await expect(cartao).toContainText(fase)
+    await expect(cartao).toContainText(adversario)
+  })
+}

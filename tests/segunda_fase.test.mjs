@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { calendarioTodosContraTodos, jogosEmFalta } from '../src/lib/segundaFase.ts'
+import { calendarioTodosContraTodos, grupoComecou, jogosEmFalta } from '../src/lib/segundaFase.ts'
 
 const par = g => [g.home, g.away].sort().join('-')
 
@@ -38,4 +38,15 @@ test('um grupo só está fechado com todos os pares jogados, e não só os jogos
   assert.equal(jogosEmFalta(equipas, [j('a', 'b', 1)], 'g'), 2, 'uma jornada lançada não fecha o grupo')
   assert.equal(jogosEmFalta(equipas, [j('a', 'b', 1), j('c', 'a', 0), j('b', 'c', null)], 'g'), 1)
   assert.equal(jogosEmFalta(equipas, [j('a', 'b', 1), j('c', 'a', 0), j('b', 'c', 2)], 'g'), 0)
+})
+
+test('uma fase começa no dia do primeiro jogo marcado, ou com o primeiro resultado', () => {
+  const j = (match_date, golos = null) => ({ group_id: 'f', match_date, home_score: golos, away_score: golos })
+  const dia = d => new Date(2027, 0, d, 0, 30)
+  const jogos = [j('2027-01-24'), j('2027-01-17'), j(null)]
+  assert.equal(grupoComecou(jogos, 'f', dia(16)), false)
+  assert.equal(grupoComecou(jogos, 'f', dia(17)), true, 'no próprio dia já conta')
+  assert.equal(grupoComecou([j(null)], 'f', dia(17)), false, 'sem datas ainda não começou')
+  assert.equal(grupoComecou([j(null, 1)], 'f', dia(17)), true)
+  assert.equal(grupoComecou(jogos, 'outro', dia(30)), false)
 })

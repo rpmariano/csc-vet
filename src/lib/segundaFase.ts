@@ -67,3 +67,22 @@ export const jogosEmFalta = (
     .map(j => par(j.home_team_id, j.away_team_id)))
   return ids.reduce((n, a, i) => n + ids.slice(i + 1).filter(b => !jogados.has(par(a, b))).length, 0)
 }
+
+/**
+ * Se um grupo já se está a jogar: chegou o dia do primeiro jogo marcado, ou já
+ * há um resultado. Sem datas nem resultados, ainda não.
+ *
+ * O dia é o do calendário de quem vê, comparado em texto: `match_date` sem
+ * hora é a meia-noite UTC, e passada por `new Date()` podia ser a véspera.
+ */
+export const grupoComecou = (
+  jogos: { group_id?: string | null; match_date?: string | null; home_score: number | null; away_score: number | null }[],
+  grupoId: string,
+  agora: Date = new Date(),
+): boolean => {
+  const dois = (n: number) => String(n).padStart(2, '0')
+  const hoje = `${agora.getFullYear()}-${dois(agora.getMonth() + 1)}-${dois(agora.getDate())}`
+  return jogos.some(j => j.group_id === grupoId && (
+    (j.home_score !== null && j.away_score !== null)
+    || Boolean(j.match_date && j.match_date.slice(0, 10) <= hoje)))
+}
