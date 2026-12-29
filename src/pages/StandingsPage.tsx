@@ -30,6 +30,8 @@ import {
   determinarVencedorKnockout,
 } from '../lib/tacaVeteranos2026'
 import { SegundaFase } from '../components/clube/SegundaFase'
+import { aplicarCalendarioLigaGold, horaOficial } from '../lib/ligaGoldSideline'
+import { fmtData } from '../lib/datas'
 import { apuradosPorGrupo, garantirSegundaFaseSideline } from '../lib/criarSegundaFase'
 import { garantirSidelineVeteranos2026 } from '../lib/sidelineVeteranos2026'
 import { useAlteracoesPorGravar } from '../hooks/useAlteracoesPorGravar'
@@ -124,6 +126,8 @@ export const StandingsPage = () => {
   const [groups, setGroups] = useState<any[]>([])
   const [teams, setTeams] = useState<any[]>([])
   const [matches, setMatches] = useState<any[]>([])
+  /* Quando é cada um dos nossos jogos, pelo evento: a linha da jornada só guarda o dia. */
+  const [quandoPorEvento, setQuandoPorEvento] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(false)
   /* A fase que alguém escolheu na pastilha. Sem escolha, a mais adiantada. */
   const [faseEscolhida, setFaseEscolhida] = useState<number | null>(null)
@@ -352,6 +356,7 @@ export const StandingsPage = () => {
     }
     if (teamsRes.data) setTeams(loadedTeams)
     if (matchesRes.data) setMatches(loadedMatches)
+    setQuandoPorEvento(Object.fromEntries(loadedEvents.map(ev => [ev.id, ev.date_time])))
 
     setLoading(false)
   }
@@ -772,13 +777,22 @@ export const StandingsPage = () => {
   const criarFaseFinalSeTerminou = async () => {
     if (!canManage || !isSidelineTournament) return
     try {
-      if (!(await garantirSegundaFaseSideline(selectedTourId))) return
-      toast.success('Primeira fase terminada: a fase final foi criada. Confirma os apurados.')
+      const criada = await garantirSegundaFaseSideline(selectedTourId)
+      const calendario = await aplicarCalendarioLigaGold(selectedTourId)
+      const chaveAviso = `csc_liga_gold_aviso_${selectedTourId}`
+      if (calendario === 'outras-equipas' && !sessionStorage.getItem(chaveAviso)) {
+        sessionStorage.setItem(chaveAviso, '1')
+        toast.warning('As equipas da segunda fase não são as do calendário oficial da Liga Gold: os jogos ficam sem data.')
+      }
+      if (!criada && calendario !== 'aplicado') return
+      toast.success(criada
+        ? 'Segunda fase criada. Confirma os apurados.'
+        : 'Calendário oficial da Liga Gold aplicado aos jogos.')
       setFaseEscolhida(null)
       fetchTournaments()
       fetchStandingsData()
     } catch (err) {
-      toast.error('Não foi possível criar a segunda fase: ' + mensagemDeErro(err))
+      toast.error('Não foi possível preparar a segunda fase: ' + mensagemDeErro(err))
     }
   }
 
@@ -1607,9 +1621,17 @@ export const StandingsPage = () => {
                             const nosso = casa.eOClube || fora.eOClube
                             const daFicha = Boolean(m.event_id)
                             const temFicha = daFicha && terminado
-                            const data = m.match_date
-                              ? new Date(m.match_date).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit' })
-                              : '—'
+                            const data = m.match_date ? fmtData(m.match_date).slice(0, 5) : '—'
+                            const quando = m.event_id ? quandoPorEvento[m.event_id] : null
+                            const hora = terminado
+                              ? null
+                              : quando
+                                ? new Date(quando).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })
+                                : horaOficial(
+                                    teams.find(t => t.id === m.home_team_id),
+                                    teams.find(t => t.id === m.away_team_id),
+                                    m.match_date,
+                                  )
 
                             const cor = (eq: { eOClube: boolean }, golos: number, contra: number) =>
                               eq.eOClube
@@ -1729,6 +1751,7 @@ export const StandingsPage = () => {
                               <>
                                 <span className={`w-8 shrink-0 font-display font-bold text-[9.5px] tabular-nums ${terminado ? 'text-white/45' : 'text-csc-gold/85'}`}>
                                   {data}
+                                  {hora && <span className="block text-white/70">{hora}</span>}
                                 </span>
                                 <span className="flex-1 flex items-center justify-end gap-1.5 min-w-0">
                                   <span className={`truncate font-display font-bold text-[11.5px] ${cor(casa, m.home_score, m.away_score)}`}>
@@ -2326,7 +2349,7 @@ export const StandingsPage = () => {
           jogos={matches}
           lugares={apurados}
           aoFechar={() => setSegundaFaseAberta(false)}
-          aoCriar={() => { setSegundaFaseAberta(false); setFaseEscolhida(null); fetchStandingsData() }}
+          aoCriar={() => { setSegundaFaseAberta(false); setFaseEscolhida(null); fetchStandingsData(); criarFaseFinalSeTerminou() }}
         />
       )}
 

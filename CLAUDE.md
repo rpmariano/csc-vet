@@ -679,10 +679,15 @@ restrita a `coach`/`admin` via `public.get_user_role()` (`SECURITY DEFINER`). Es
   por realizar herdava o resultado do primeiro.
   **Quantos passam é regra da prova** (`promotion_spots`, "Apurados Fase
   Final"): 4 por grupo dão uma série de 8. **A da Sideline cria-se sozinha**
-  (`garantirSegundaFaseSideline`) quando alguém da equipa técnica abre a prova
-  com os dois grupos fechados — todos os pares com resultado, não só os jogos
-  criados. Uma vez só: a marca `segunda_fase_criada` nas regras é posta num
-  UPDATE condicional antes de criar. Com um resultado em falta fica o botão.
+  (`garantirSegundaFaseSideline`) quando alguém da equipa técnica abre a prova,
+  com as oito equipas do calendário oficial da Liga Gold; se as fichas não as
+  deixarem reconhecer, vale a tabela, e só com os dois grupos fechados — todos
+  os pares com resultado. O calendário (`lib/ligaGoldCalendario.ts`) põe-se nos
+  jogos uma vez (`calendario_oficial_aplicado`), sem apagar jogos nem
+  resultados. **A hora não está na base:** a dos nossos é a do evento, a dos
+  outros a do calendário, enquanto o dia for o oficial. A criação, uma vez só: a marca `segunda_fase_criada` nas regras é posta num
+  UPDATE condicional antes de criar. Sem apurados certos fica o botão. **A Home
+  só muda de fase no dia do primeiro jogo** (`grupoComecou`).
   `segunda-fase.spec.ts` cobre-o.
 - **As jornadas de um grupo veem-se uma de cada vez**, escolhida em pastilhas
   (a pastilha é navegação, e por isso fica à vista). Abertas todas, uma prova
