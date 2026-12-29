@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react'
 import { Check, Shield } from 'lucide-react'
-import { supabase } from '../../lib/supabaseClient'
 import { toast } from '../../context/ToastContext'
 import { useClub } from '../../context/ClubContext'
 import { mensagemDeErro } from '../../lib/erros'
-import { calcularClassificacao, equipaDoTorneio, jogoTerminado, type JogoDaSerie } from '../../lib/classificacao'
-import { calendarioTodosContraTodos, type VoltasDaFase } from '../../lib/segundaFase'
+import { calcularClassificacao, equipaDoTorneio, type JogoDaSerie } from '../../lib/classificacao'
+import { calendarioTodosContraTodos, jogosEmFalta, type VoltasDaFase } from '../../lib/segundaFase'
+import { gravarSegundaFase } from '../../lib/criarSegundaFase'
 import { triggerHaptic } from '../../utils/haptics'
 import { useAlteracoesPorGravar } from '../../hooks/useAlteracoesPorGravar'
 import { EcraDetalhe } from '../EcraDetalhe'
@@ -32,6 +32,8 @@ interface SegundaFaseProps {
   grupos: { id: string; name: string }[]
   equipas: EquipaInscrita[]
   jogos: JogoDaSerie[]
+  /** Quantos passam de cada grupo: vêm marcados os primeiros. */
+  lugares: number
   aoFechar: () => void
   aoCriar: () => void
 }
@@ -40,17 +42,16 @@ interface SegundaFaseProps {
  * Criar a segunda fase: os apurados de cada grupo numa série única, todos
  * contra todos.
  *
- * Os apurados vêm marcados pela classificação — os `promotion_spots` primeiros
- * de cada grupo —, mas quem manda é a direção: um desempate decidido pela
+ * Os apurados vêm marcados pela classificação — os primeiros de cada grupo,
+ * tantos quantos as regras da prova dizem —, mas quem manda é a direção: um desempate decidido pela
  * organização, ou resultados que não estão na app, corrigem-se com um toque.
  *
  * As equipas entram como inscrições novas, no grupo novo. As da primeira fase
  * ficam como estão, com os jogos e os pontos delas.
  */
-export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equipas, jogos, aoFechar, aoCriar }) => {
+export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equipas, jogos, lugares, aoFechar, aoCriar }) => {
   const { clubSettings } = useClub()
 
-  const lugares: number = torneio.rules?.promotion_spots ?? 2
   const tabelas = useMemo(
     () => grupos.map(g => ({ grupo: g, linhas: calcularClassificacao(equipas, jogos, g.id, torneio.rules) })),
     [grupos, equipas, jogos, torneio.rules],
@@ -71,7 +72,7 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
     descricao: 'A segunda fase ainda não foi criada. Se saíres agora, perdem-se as escolhas.',
   })
 
-  const porRealizar = jogos.filter(j => grupos.some(g => g.id === j.group_id) && !jogoTerminado(j)).length
+  const porRealizar = grupos.reduce((n, g) => n + jogosEmFalta(equipas, jogos, g.id), 0)
 
   const calendario = calendarioTodosContraTodos(escolhidas, voltas)
   const jornadas = new Set(calendario.map(j => j.matchday)).size
@@ -89,46 +90,16 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
     }
     setAGravar(true)
 
-    const grupoId = crypto.randomUUID()
-    /* O id da inscrição nova de cada equipa escolhida. */
-    const novoId = new Map(escolhidas.map(id => [id, crypto.randomUUID() as string]))
-
     try {
-      const { error: erroGrupo } = await supabase
-        .from('tournament_groups')
-        .insert([{ id: grupoId, tournament_id: torneio.id, name: nome.trim(), phase: 2 }])
-      if (erroGrupo) throw erroGrupo
-
-      const { error: erroEquipas } = await supabase.from('tournament_teams').insert(
-        escolhidas.map(id => ({
-          id: novoId.get(id),
-          tournament_id: torneio.id,
-          group_id: grupoId,
-          opponent_id: equipas.find(e => e.id === id)?.opponent_id ?? null,
-        })),
-      )
-      if (erroEquipas) throw erroEquipas
-
-      if (calendario.length > 0) {
-        const { error: erroJogos } = await supabase.from('tournament_matches').insert(
-          calendario.map(j => ({
-            tournament_id: torneio.id,
-            group_id: grupoId,
-            matchday: j.matchday,
-            home_team_id: novoId.get(j.home),
-            away_team_id: novoId.get(j.away),
-            status: 'scheduled',
-          })),
-        )
-        if (erroJogos) throw erroJogos
-      }
-
+      await gravarSegundaFase({
+        torneioId: torneio.id,
+        nome: nome.trim(),
+        equipas: escolhidas.map(id => ({ id, opponent_id: equipas.find(e => e.id === id)?.opponent_id ?? null })),
+        voltas,
+      })
       toast.success('Segunda fase criada.')
       aoCriar()
     } catch (err) {
-      /* Uma fase a meio ficava na classificação e tapava o botão de a criar:
-         tirar o grupo leva as equipas e os jogos atrás (ON DELETE CASCADE). */
-      await supabase.from('tournament_groups').delete().eq('id', grupoId)
       toast.error('Não foi possível criar a segunda fase: ' + mensagemDeErro(err))
       setAGravar(false)
     }
@@ -139,7 +110,7 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
       <EcraDetalhe
         aberto
         voltarPara="Classificações"
-        aoVoltar={guarda.tentarFechar}
+        aoVoltar={() => { if (!aGravar) guarda.tentarFechar() }}
         sobrancelha={torneio.name}
         titulo="Criar 2.ª fase"
       >
@@ -155,7 +126,7 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
               <div className="flex items-center justify-between gap-3 px-4 py-2.5 bg-white/5">
                 <h3 className="font-display font-bold text-[9.5px] tracking-[0.16em] uppercase text-white/70">{grupo.name}</h3>
                 <span className="text-[10.5px] font-bold text-white/62">
-                  {linhas.filter(l => escolhidas.includes(l.team.id)).length} apurados
+                  {(n => `${n} ${n === 1 ? 'apurado' : 'apurados'}`)(linhas.filter(l => escolhidas.includes(l.team.id)).length)}
                 </span>
               </div>
               {linhas.map((l, i) => {
@@ -232,7 +203,7 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
               {'. '}
               Começam todas com 0 pontos.
               {calendario.length > 0
-                ? ' Os jogos ficam sem data, que se acerta na classificação. Se a organização já tem calendário, escolhe "Lanço eu os jogos".'
+                ? ' Os jogos ficam sem data: a dos nossos vem do evento na Agenda, a dos outros acerta-se na classificação. Se a organização já tem calendário, escolhe "Lanço eu os jogos".'
                 : ' Os jogos criam-se depois, em "Nova jornada".'}
             </p>
           </div>

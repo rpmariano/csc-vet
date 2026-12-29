@@ -676,7 +676,14 @@ restrita a `coach`/`admin` via `public.get_user_role()` (`SECURITY DEFINER`). Es
   não se mexem, e por isso **o clube tem uma `tournament_teams` por fase** —
   nunca procurar "a nossa equipa" com um `find` na prova inteira. Um evento
   liga-se a uma linha só: o mesmo adversário aparece nas duas fases, e o jogo
-  por realizar herdava o resultado do primeiro. `segunda-fase.spec.ts` cobre-o.
+  por realizar herdava o resultado do primeiro.
+  **Quantos passam é regra da prova** (`promotion_spots`, "Apurados Fase
+  Final"): 4 por grupo dão uma série de 8. **A da Sideline cria-se sozinha**
+  (`garantirSegundaFaseSideline`) quando alguém da equipa técnica abre a prova
+  com os dois grupos fechados — todos os pares com resultado, não só os jogos
+  criados. Uma vez só: a marca `segunda_fase_criada` nas regras é posta num
+  UPDATE condicional antes de criar. Com um resultado em falta fica o botão.
+  `segunda-fase.spec.ts` cobre-o.
 - **As jornadas de um grupo veem-se uma de cada vez**, escolhida em pastilhas
   (a pastilha é navegação, e por isso fica à vista). Abertas todas, uma prova
   de dez jornadas a seis jogos punha mais de sessenta linhas entre a tabela de
