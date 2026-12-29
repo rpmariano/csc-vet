@@ -80,14 +80,15 @@ export const gravarSegundaFase = async (fase: {
 
 /**
  * Marca a prova como já tendo tido segunda fase, para a automática não a criar
- * outra vez se a direção eliminar a que fez à mão. A fase já existe quando
+ * outra vez se a direção eliminar a que fez à mão. Grava também quantos
+ * passaram de cada grupo, que é o que a tabela da primeira fase mostra. A fase já existe quando
  * isto corre, por isso uma falha aqui não a desfaz.
  */
-export const marcarSegundaFaseCriada = async (torneioId: string): Promise<void> => {
+export const marcarSegundaFaseCriada = async (torneioId: string, lugares: number): Promise<void> => {
   const { data, error } = await supabase.from('tournaments').select('rules').eq('id', torneioId).maybeSingle()
   if (error || !data) return
   const { error: erroMarca } = await supabase
-    .from('tournaments').update({ rules: { ...data.rules, segunda_fase_criada: true } }).eq('id', torneioId)
+    .from('tournaments').update({ rules: { ...data.rules, promotion_spots: lugares, segunda_fase_criada: true } }).eq('id', torneioId)
   if (erroMarca) console.error('A prova ficou sem a marca da segunda fase:', erroMarca)
 }
 
@@ -135,7 +136,7 @@ export const garantirSegundaFaseSideline = async (torneioId: string): Promise<bo
   if (torneio.error || grupos.error || equipas.error || jogos.error || !torneio.data) return false
 
   const { season, status, rules } = torneio.data
-  if (!/2026\/(20)?27/.test(season ?? '') || rules?.format === 'knockout' || status === 'terminado' || rules?.segunda_fase_criada) return false
+  if (!/2026\D+(20)?27/.test(season ?? '') || rules?.format === 'knockout' || status === 'terminado' || rules?.segunda_fase_criada) return false
 
   const series = grupos.data ?? []
   const inscritas = (equipas.data ?? []) as EquipaDoGrupo[]

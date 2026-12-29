@@ -97,7 +97,7 @@ export const SegundaFase: React.FC<SegundaFaseProps> = ({ torneio, grupos, equip
         equipas: escolhidas.map(id => ({ id, opponent_id: equipas.find(e => e.id === id)?.opponent_id ?? null })),
         voltas,
       })
-      await marcarSegundaFaseCriada(torneio.id)
+      await marcarSegundaFaseCriada(torneio.id, lugares)
       toast.success('Segunda fase criada.')
       aoCriar()
     } catch (err) {

@@ -290,5 +290,10 @@ for (const [caso, fixtures] of [
     await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(8)
     await expect(page.getByText('8 equipas · 7 jornadas · 28 jogos')).toBeVisible()
     expect(escritas).toEqual([])
+
+    // Criada à mão, a prova fica a saber que passaram 4 e que não volta a nascer.
+    const marca = page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('/rest/v1/tournaments'))
+    await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
+    expect((await marca).postDataJSON().rules).toMatchObject({ promotion_spots: 4, segunda_fase_criada: true })
   })
 }
