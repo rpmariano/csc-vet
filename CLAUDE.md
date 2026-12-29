@@ -669,6 +669,14 @@ restrita a `coach`/`admin` via `public.get_user_role()` (`SECURITY DEFINER`). Es
   com a posição real, porque num resumo não cabem doze equipas e a que se
   procura é sempre a do clube. **E só entram provas com `status = 'ativo'`** —
   uma prova agendada leva a um ecrã vazio.
+- **A segunda fase é um grupo novo com inscrições novas** (`SegundaFase`, em
+  `components/clube/`, aberta por "Criar 2.ª fase" na Classificação). Os
+  apurados vêm marcados pela classificação e a direção corrige-os; o calendário
+  todos contra todos sai do `lib/segundaFase.ts`. As linhas da primeira fase
+  não se mexem, e por isso **o clube tem uma `tournament_teams` por fase** —
+  nunca procurar "a nossa equipa" com um `find` na prova inteira. Um evento
+  liga-se a uma linha só: o mesmo adversário aparece nas duas fases, e o jogo
+  por realizar herdava o resultado do primeiro. `segunda-fase.spec.ts` cobre-o.
 - **As jornadas de um grupo veem-se uma de cada vez**, escolhida em pastilhas
   (a pastilha é navegação, e por isso fica à vista). Abertas todas, uma prova
   de dez jornadas a seis jogos punha mais de sessenta linhas entre a tabela de

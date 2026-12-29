@@ -138,9 +138,11 @@ export const FichaAdversario: React.FC<FichaAdversarioProps> = ({
       const linhas = (inscricoes.data ?? []) as unknown as {
         tournament: { id: string; name: string; season: string | null; status: string } | null
       }[]
+      /* Uma vez por prova: quem passa à segunda fase tem lá duas inscrições. */
       const provasDoAdversario = linhas
         .map(l => l.tournament)
         .filter((t): t is NonNullable<typeof t> => Boolean(t))
+        .filter((t, i, todas) => todas.findIndex(o => o.id === t.id) === i)
 
       /*
         Um adversário pode estar em mais do que uma prova, e cada uma está no

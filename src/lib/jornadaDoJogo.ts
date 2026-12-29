@@ -79,8 +79,13 @@ export const sincronizarJogoNaJornada = async (
   /* O grupo é aquele onde estamos nós **e** o adversário: num torneio com
      fases, o mesmo adversário pode aparecer em duas, e a jornada é a do
      grupo em que os dois se encontram. Com mais do que um, ganha a fase mais
-     adiantada. */
-  const porFase = [...(grupos ?? [])].sort((a, b) => (b.phase ?? 1) - (a.phase ?? 1))
+     adiantada — **menos quando o jogo já tem linha**: aí fica no grupo dela.
+     Corrigir a ficha de um jogo da primeira fase contra quem também se apurou
+     punha na linha antiga as equipas da segunda, e o jogo saía das duas
+     tabelas. */
+  const jaNoGrupo = (g: { id: string }) => (g.id === espelhoAtual?.group_id ? 1 : 0)
+  const porFase = [...(grupos ?? [])].sort((a, b) =>
+    jaNoGrupo(b) - jaNoGrupo(a) || (b.phase ?? 1) - (a.phase ?? 1))
   let nossa: { id: string } | undefined
   let deles: { id: string } | undefined
   let grupoId: string | undefined

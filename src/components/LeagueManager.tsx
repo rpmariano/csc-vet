@@ -192,10 +192,13 @@ export const LeagueManager: React.FC<LeagueManagerProps> = ({ tournamentId, onCl
     // selectedOpponentToAdd = 'csc' for Cascais, otherwise UUID
     const opponent_id = selectedOpponentToAdd === 'csc' ? null : selectedOpponentToAdd
 
-    // Check if team already exists in any group for this tournament
-    const existing = teams.find(t => t.opponent_id === opponent_id)
+    /* Uma equipa está num só grupo **de cada fase**: quem se apura entra
+       também no da fase seguinte, com uma inscrição nova. */
+    const faseDoGrupo = (id: string | null) => groups.find(g => g.id === id)?.phase ?? 1
+    const existing = teams.find(t =>
+      (t.opponent_id ?? null) === opponent_id && faseDoGrupo(t.group_id) === faseDoGrupo(selectedGroupForTeam))
     if (existing) {
-      toast.warning('Esta equipa já está associada a um grupo neste torneio.')
+      toast.warning('Esta equipa já está num grupo desta fase.')
       return
     }
 
@@ -228,6 +231,27 @@ export const LeagueManager: React.FC<LeagueManagerProps> = ({ tournamentId, onCl
           toast.error('Não foi possível tirar a equipa: ' + mensagemDeErro(error))
           return
         }
+        fetchData()
+      }
+    })
+  }
+
+  /* Só as fases seguintes: é o desfazer de "Criar 2.ª fase". Eliminar um grupo
+     da primeira levava a classificação da época inteira. */
+  const handleRemoveGroup = (g: { id: string; name: string }) => {
+    setConfirmModalConfig({
+      isOpen: true,
+      title: `Eliminar ${g.name}`,
+      description: 'As equipas, os jogos e os resultados desta fase são eliminados. A primeira fase e os eventos na Agenda ficam como estão.',
+      confirmText: 'Sim, eliminar fase',
+      onConfirm: async () => {
+        closeConfirmModal()
+        const { error } = await supabase.from('tournament_groups').delete().eq('id', g.id)
+        if (error) {
+          toast.error('Não foi possível eliminar a fase: ' + mensagemDeErro(error))
+          return
+        }
+        toast.success('Fase eliminada.')
         fetchData()
       }
     })
@@ -375,7 +399,12 @@ export const LeagueManager: React.FC<LeagueManagerProps> = ({ tournamentId, onCl
                 <div className="grid grid-cols-1 gap-4">
                   {groups.map(g => (
                     <div key={g.id} className="cartao-simples p-4">
-                      <h4 className="font-black text-white mb-3">{g.name} <span className="text-xs text-white/62 font-medium">(Fase {g.phase})</span></h4>
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <h4 className="font-black text-white">{g.name} <span className="text-xs text-white/62 font-medium">(Fase {g.phase})</span></h4>
+                        {!ehTaca && g.phase > 1 && (
+                          <BotaoIcone rotulo={`Eliminar ${g.name}`} icone={Trash2} perigo discreto onClick={() => handleRemoveGroup(g)} />
+                        )}
+                      </div>
                       <div className="space-y-2">
                         {teams.filter(t => t.group_id === g.id).map(t => {
                           const { sigla, logo, eOClube } = equipaDoTorneio(t, clubSettings)

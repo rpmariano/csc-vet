@@ -416,8 +416,10 @@ const Home: React.FC = () => {
               )
             : []
 
+          /* As do grupo que se mostra: a segunda fase volta à jornada 1, e
+             contadas juntas diziam as da primeira. */
           const jornadasDaProva = new Set(
-            jogosDaProva.map(m => m.matchday),
+            jogosDaProva.filter(m => !grupo || m.group_id === grupo.id).map(m => m.matchday),
           )
 
           return {

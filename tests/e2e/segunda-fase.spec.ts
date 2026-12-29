@@ -1,0 +1,164 @@
+import { test, expect, type Page } from '@playwright/test'
+import { montarSupabaseFalso } from './supabase-mock'
+
+/**
+ * A segunda fase de um campeonato: os apurados dos grupos numa série única.
+ *
+ * O mais perigoso não era criá-la, era abri-la: a classificação liga sozinha
+ * os nossos jogos aos eventos, e fazia-o só pelo adversário — o jogo por
+ * realizar contra quem já defrontámos nos grupos ficava com o resultado dessa
+ * primeira vez.
+ */
+
+const adv = (n: number, sigla: string) => ({ id: `o${n}`, name: `Clube ${sigla}`, initials: sigla, logo_url: null })
+const equipa = (id: string, grupo: string, o: ReturnType<typeof adv> | null) => ({
+  id, tournament_id: 't1', group_id: grupo, opponent_id: o?.id ?? null, points_carryover: 0, opponent: o,
+})
+const jogo = (id: string, grupo: string, matchday: number, casa: string, fora: string, golos: [number, number] | null, evento: string | null = null) => ({
+  id, tournament_id: 't1', group_id: grupo, matchday, match_date: '2026-10-11', home_team_id: casa, away_team_id: fora,
+  status: golos ? 'finished' : 'scheduled', home_score: golos?.[0] ?? null, away_score: golos?.[1] ?? null, event_id: evento,
+})
+
+const JAN = adv(1, 'JAN'), TIR = adv(2, 'TIR'), VSUL = adv(3, 'VSUL')
+const AMO = adv(4, 'AMO'), FER = adv(5, 'FER')
+
+/** Grupo A: JAN, TIR, VSUL por esta ordem. Grupo B: nós, AMO, FER. */
+const BASE = {
+  club_settings: [{ id: 1, name: 'Grupo Dramático e Sportivo de Cascais', initials: 'GDS Cascais', logo_url: null, home_field_id: 'f1' }],
+  fields: [{ id: 'f1', name: 'Campo do Cascais', address: null }],
+  opponents: [JAN, TIR, VSUL, AMO, FER],
+  tournaments: [{
+    id: 't1', name: 'Campeonato de Teste', season: '2026/2027', status: 'ativo', organizer_name: null, image_url: null,
+    rules: { format: 'two_phases', promotion_spots: 2 },
+  }],
+  tournament_groups: [
+    { id: 'gA', tournament_id: 't1', name: 'Grupo A', phase: 1 },
+    { id: 'gB', tournament_id: 't1', name: 'Grupo B', phase: 1 },
+  ],
+  tournament_teams: [
+    equipa('a1', 'gA', JAN), equipa('a2', 'gA', TIR), equipa('a3', 'gA', VSUL),
+    equipa('b1', 'gB', null), equipa('b2', 'gB', AMO), equipa('b3', 'gB', FER),
+  ],
+  tournament_matches: [
+    jogo('m1', 'gA', 1, 'a1', 'a2', [2, 0]), jogo('m2', 'gA', 2, 'a2', 'a3', [2, 0]), jogo('m3', 'gA', 3, 'a1', 'a3', [2, 0]),
+    jogo('m4', 'gB', 1, 'b1', 'b2', [3, 1], 'ev1'), jogo('m5', 'gB', 2, 'b2', 'b3', [2, 0]), jogo('m6', 'gB', 3, 'b1', 'b3', [2, 0], 'ev2'),
+  ],
+  events: [
+    evento('ev1', AMO, 1, [3, 1]),
+    evento('ev2', FER, 3, [2, 0]),
+  ],
+}
+
+function evento(id: string, o: ReturnType<typeof adv>, matchday: number, golos: [number, number] | null) {
+  return {
+    id, tournament_id: 't1', type: 'match', matchday, is_active: true, date_time: '2026-10-11T10:00:00Z', meeting_time: null,
+    home_away: 'home', home_score: golos?.[0] ?? null, away_score: golos?.[1] ?? null, opponent_id: o.id, is_friendly: false,
+    location: 'Cascais', title: `Jogo vs ${o.name}`, description: null, field_id: 'f1', opponent: o,
+    tournament: { id: 't1', name: 'Campeonato de Teste', season: '2026/2027', rules: null }, field: { id: 'f1', name: 'Campo do Cascais' },
+  }
+}
+
+/** A mesma prova já com a segunda fase: nós, AMO, JAN e TIR, por jogar. */
+const COM_FASE_2 = {
+  ...BASE,
+  tournament_groups: [...BASE.tournament_groups, { id: 'gF', tournament_id: 't1', name: 'Fase Final', phase: 2 }],
+  tournament_teams: [
+    ...BASE.tournament_teams,
+    equipa('f1', 'gF', null), equipa('f2', 'gF', AMO), equipa('f3', 'gF', JAN), equipa('f4', 'gF', TIR),
+  ],
+  tournament_matches: [
+    ...BASE.tournament_matches,
+    jogo('n1', 'gF', 1, 'f1', 'f2', null), jogo('n2', 'gF', 1, 'f3', 'f4', null),
+  ],
+}
+
+const abrir = async (page: Page) => {
+  await page.goto('/csc-vet/competicao?ver=classificacoes')
+  await expect(page.locator('table').first()).toBeVisible()
+}
+
+test('cria a segunda fase com os apurados dos dois grupos, todos contra todos', async ({ page }) => {
+  await montarSupabaseFalso(page, BASE)
+  await abrir(page)
+  await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
+
+  await expect(page.getByRole('heading', { name: 'Criar 2.ª fase' })).toBeVisible()
+  await expect(page.getByRole('checkbox', { checked: true })).toHaveCount(4)
+  await expect(page.getByRole('checkbox', { name: /VSUL/ })).not.toBeChecked()
+  await expect(page.getByRole('checkbox', { name: /FER/ })).not.toBeChecked()
+  await expect(page.getByText('4 equipas · 3 jornadas · 6 jogos')).toBeVisible()
+
+  const escrita = (tabela: string) => page.waitForRequest(r => r.method() === 'POST' && r.url().includes(`/rest/v1/${tabela}`))
+  const pedidos = Promise.all([escrita('tournament_groups'), escrita('tournament_teams'), escrita('tournament_matches')])
+  await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
+  const [grupo, equipas, jogos] = (await pedidos).map(r => r.postDataJSON())
+
+  expect(grupo[0]).toMatchObject({ tournament_id: 't1', name: 'Fase Final', phase: 2 })
+  expect(equipas.map((e: { opponent_id: string | null }) => e.opponent_id).sort()).toEqual([null, 'o1', 'o2', 'o4'].sort())
+  const ids = new Set(equipas.map((e: { id: string }) => e.id))
+  expect(jogos).toHaveLength(6)
+  for (const j of jogos) {
+    expect(j.group_id).toBe(grupo[0].id)
+    expect(ids.has(j.home_team_id) && ids.has(j.away_team_id)).toBe(true)
+  }
+  await expect(page.getByText('Segunda fase criada.')).toBeVisible()
+})
+
+test('um erro a meio desfaz a fase em vez de a deixar por acabar', async ({ page }) => {
+  await montarSupabaseFalso(page, BASE)
+  await page.route('**/rest/v1/tournament_matches*', route =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: 'rls' }) })
+      : route.fallback())
+  await abrir(page)
+  await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
+  const desfeito = page.waitForRequest(r => r.method() === 'DELETE' && r.url().includes('/tournament_groups'))
+  await page.getByRole('button', { name: 'Criar 2.ª fase' }).click()
+  await desfeito
+  await expect(page.getByText(/Não foi possível criar a segunda fase/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Criar 2.ª fase' })).toBeVisible()
+})
+
+test('o jogo da segunda fase não herda o resultado da primeira contra o mesmo adversário', async ({ page }) => {
+  /* As inscrições da segunda fase vêm primeiro: a consulta não tem ordem, e o
+     defeito só aparecia quando a base as devolvia assim. */
+  await montarSupabaseFalso(page, {
+    ...COM_FASE_2,
+    tournament_teams: [...COM_FASE_2.tournament_teams].reverse(),
+  })
+  const escritas: string[] = []
+  page.on('request', r => {
+    if (r.method() === 'PATCH' && r.url().includes('/tournament_matches')) escritas.push(r.url())
+  })
+  await abrir(page)
+
+  // Abre na fase que se está a jogar, e sem marcas de apuramento.
+  await expect(page.getByRole('button', { name: 'Fase 2' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { name: 'Fase Final' })).toBeVisible()
+  await expect(page.getByText(/Apuramento para Fase Final/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Criar 2.ª fase' })).toHaveCount(0)
+
+  await expect(page.getByText('VS', { exact: true })).toHaveCount(2)
+  await expect(page.getByText('3 - 1')).toHaveCount(0)
+  expect(escritas).toEqual([])
+
+  // E a primeira continua lá, com os resultados dela.
+  await page.getByRole('button', { name: 'Fase 1' }).click()
+  await expect(page.getByRole('heading', { name: 'Grupo B' })).toBeVisible()
+  await expect(page.getByText('Apuramento para Fase Final (2 primeiros)').first()).toBeVisible()
+})
+
+test('editar um jogo da primeira fase mantém-no no grupo dela', async ({ page }) => {
+  await montarSupabaseFalso(page, {
+    ...COM_FASE_2,
+    tournament_matches: COM_FASE_2.tournament_matches.map(m =>
+      m.id === 'm4' ? { ...m, status: 'scheduled', home_score: null, away_score: null } : m),
+    events: [evento('ev1', AMO, 1, null), BASE.events[1]],
+  })
+  await page.goto('/csc-vet/events?convocatoria=ev1&editar=1')
+  const gravado = page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('/tournament_matches'))
+  await page.getByRole('button', { name: /^(Guardar|Gravar)/ }).first().click()
+  const pedido = await gravado
+  expect(pedido.url()).toContain('id=eq.m4')
+  expect(pedido.postDataJSON()).toMatchObject({ group_id: 'gB', home_team_id: 'b1', away_team_id: 'b2' })
+})

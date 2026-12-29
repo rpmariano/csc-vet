@@ -29,6 +29,7 @@ import {
   resolverEquipaKnockout,
   determinarVencedorKnockout,
 } from '../lib/tacaVeteranos2026'
+import { SegundaFase } from '../components/clube/SegundaFase'
 import { garantirSidelineVeteranos2026 } from '../lib/sidelineVeteranos2026'
 import { useAlteracoesPorGravar } from '../hooks/useAlteracoesPorGravar'
 import { UnsavedChangesModal } from '../components/UnsavedChangesModal'
@@ -123,7 +124,9 @@ export const StandingsPage = () => {
   const [teams, setTeams] = useState<any[]>([])
   const [matches, setMatches] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
-  const [activePhase, setActivePhase] = useState<number>(1)
+  /* A fase que alguém escolheu na pastilha. Sem escolha, a mais adiantada. */
+  const [faseEscolhida, setFaseEscolhida] = useState<number | null>(null)
+  const [segundaFaseAberta, setSegundaFaseAberta] = useState(false)
 
   // Filtro de eliminatória para torneios de Taça (0 = Todas, 1 = Oitavos, 2 = Quartos, 3 = Meias, 4 = Final)
   const [eliminatoriaFiltro, setEliminatoriaFiltro] = useState<number>(0)
@@ -215,6 +218,7 @@ export const StandingsPage = () => {
   useEffect(() => {
     if (!selectedTourId) return
     setEliminatoriaFiltro(0)
+    setFaseEscolhida(null)
     fetchStandingsData()
     /* A prova escolhida acompanha o endereço — `replace` porque andar entre
        provas não deve encher o histórico. */
@@ -280,32 +284,50 @@ export const StandingsPage = () => {
     const loadedMatches = matchesRes.data || []
     const loadedTeams = teamsRes.data || []
     const loadedEvents = eventsRes.data || []
-    const cscTeam = loadedTeams.find(t => isEquipaDoClube(t, clubSettings))
+    /* Uma por fase: quem se apura tem outra inscrição no grupo seguinte. */
+    const nossas = new Set(loadedTeams.filter(t => isEquipaDoClube(t, clubSettings)).map(t => t.id))
 
-    // Sincronizar e auto-ligar jogos do Cascais que ainda não tenham event_id
-    if (cscTeam) {
-      for (const m of loadedMatches) {
-        const isCscMatch = m.home_team_id === cscTeam.id || m.away_team_id === cscTeam.id
-        if (isCscMatch && !m.event_id) {
-          const otherTeamId = m.home_team_id === cscTeam.id ? m.away_team_id : m.home_team_id
-          const otherTeam = loadedTeams.find(t => t.id === otherTeamId)
-          const oppId = otherTeam?.opponent_id ?? null
+    /*
+      Sincronizar e auto-ligar jogos do Cascais que ainda não tenham event_id.
+
+      **Um evento é de uma linha só.** Ligava-se pelo adversário, fosse qual
+      fosse a jornada, e a seguir por qualquer evento com o mesmo número de
+      jornada: na segunda fase, o jogo por realizar contra quem já tínhamos
+      defrontado nos grupos ficava com o evento e o resultado dessa primeira
+      vez. Um evento já ligado não volta a servir, e havendo mais do que um
+      jogo com o mesmo adversário a jornada também tem de bater certo.
+    */
+    if (nossas.size > 0) {
+      const eventosLigados = new Set(loadedMatches.map(m => m.event_id).filter(Boolean))
+      const adversarioDe = (m: any): string | null => {
+        const outra = nossas.has(m.home_team_id) ? m.away_team_id : m.home_team_id
+        return loadedTeams.find(t => t.id === outra)?.opponent_id ?? null
+      }
+      const nossosJogos = loadedMatches.filter(m => nossas.has(m.home_team_id) || nossas.has(m.away_team_id))
+
+      for (const m of nossosJogos) {
+        if (!m.event_id) {
+          const oppId = adversarioDe(m)
+          const unico = nossosJogos.filter(o => adversarioDe(o) === oppId).length === 1
 
           const matchedEv = loadedEvents.find(ev => {
-            if (oppId && ev.opponent_id === oppId) return true
-            if (m.matchday && ev.matchday === m.matchday) return true
-            return false
+            if (eventosLigados.has(ev.id)) return false
+            const mesmaJornada = Boolean(m.matchday) && ev.matchday === m.matchday
+            if (oppId && ev.opponent_id) return ev.opponent_id === oppId && (unico || mesmaJornada)
+            return mesmaJornada
           })
 
           if (matchedEv) {
+            const emCasa = nossas.has(m.home_team_id)
             m.event_id = matchedEv.id
+            eventosLigados.add(matchedEv.id)
             const temScore = matchedEv.home_score !== null && matchedEv.home_score !== undefined
               && matchedEv.away_score !== null && matchedEv.away_score !== undefined
             if (temScore) {
               const cascaisScore = matchedEv.home_away === 'away' ? matchedEv.away_score : matchedEv.home_score
               const elesScore = matchedEv.home_away === 'away' ? matchedEv.home_score : matchedEv.away_score
-              m.home_score = m.home_team_id === cscTeam.id ? cascaisScore : elesScore
-              m.away_score = m.home_team_id === cscTeam.id ? elesScore : cascaisScore
+              m.home_score = emCasa ? cascaisScore : elesScore
+              m.away_score = emCasa ? elesScore : cascaisScore
               m.status = 'finished'
             }
             supabase.from('tournament_matches').update({
@@ -321,8 +343,6 @@ export const StandingsPage = () => {
 
     if (groupsRes.data) {
       setGroups(groupsRes.data)
-      const phases = Array.from(new Set(groupsRes.data.map(g => g.phase))).sort((a, b) => a - b)
-      setActivePhase(prev => (phases.includes(prev) ? prev : (phases[0] ?? 1)))
     }
     if (teamsRes.data) setTeams(loadedTeams)
     if (matchesRes.data) setMatches(loadedMatches)
@@ -720,8 +740,14 @@ export const StandingsPage = () => {
     }
   }
 
-  const phaseGroups = groups.filter(g => g.phase === activePhase)
   const phasesAvailable = Array.from(new Set(groups.map(g => g.phase))).sort((a, b) => a - b)
+  /* A fase mais adiantada que já tenha equipas é a que se está a jogar. */
+  const faseEmCurso = [...phasesAvailable].reverse()
+    .find(p => groups.some(g => g.phase === p && teams.some(t => t.group_id === g.id)))
+  const activePhase = faseEscolhida !== null && phasesAvailable.includes(faseEscolhida)
+    ? faseEscolhida
+    : (faseEmCurso ?? phasesAvailable[0] ?? 1)
+  const phaseGroups = groups.filter(g => g.phase === activePhase)
   const selectedTournament = tournaments.find(t => t.id === selectedTourId)
   const jornadaModalGroup = groups.find(g => g.id === jornadaModalGroupId)
   const ehTorneioTaca = isTorneioEliminatoria(selectedTournament)
@@ -1317,13 +1343,22 @@ export const StandingsPage = () => {
             )
           })()}
 
+          {/* Os grupos acabaram: os apurados passam a uma série única. */}
+          {canManage && phasesAvailable.length === 1 && phasesAvailable[0] === 1 && teams.length > 2
+            && (selectedTournament?.rules?.format === 'two_phases' || isSidelineTournament) && (
+            <Botao aparencia="vidro" largo onClick={() => { triggerHaptic('light'); setSegundaFaseAberta(true) }}>
+              <Plus size={15} />
+              Criar 2.ª fase
+            </Botao>
+          )}
+
           {phasesAvailable.length > 1 && (
             <div className="sem-barra-rolagem flex gap-2 overflow-x-auto pb-0.5">
               {phasesAvailable.map(p => (
                 <Pastilha
                   key={p}
                   ativa={activePhase === p}
-                  onClick={() => { triggerHaptic('selection'); setActivePhase(p) }}
+                  onClick={() => { triggerHaptic('selection'); setFaseEscolhida(p) }}
                   className="flex-none"
                 >
                   Fase {p}
@@ -1336,6 +1371,8 @@ export const StandingsPage = () => {
             {phaseGroups.map(g => {
               const standings = getStandingsForGroup(g.id)
               const groupMatches = matches.filter(m => m.group_id === g.id)
+              /* Apurar e descer é da fase de grupos; na final ninguém se apura. */
+              const temApuramento = g.phase === 1
               const matchdays = Array.from(new Set(groupMatches.map(m => m.matchday))).sort((a, b) => a - b)
               /*
                 A jornada em foco é a primeira com jogos por realizar — é onde
@@ -1382,8 +1419,8 @@ export const StandingsPage = () => {
                       <tbody>
                         {standings.map((s, index) => {
                           const { sigla: tName, logo, eOClube: isCSC } = equipaDoTorneio(s.team, clubSettings)
-                          const promotionSpots = selectedTournament?.rules?.promotion_spots ?? (selectedTournament?.rules?.format === 'two_phases' ? 2 : 0)
-                          const relegationSpots = selectedTournament?.rules?.relegation_spots ?? 0
+                          const promotionSpots = !temApuramento ? 0 : selectedTournament?.rules?.promotion_spots ?? (selectedTournament?.rules?.format === 'two_phases' ? 2 : 0)
+                          const relegationSpots = temApuramento ? selectedTournament?.rules?.relegation_spots ?? 0 : 0
                           const isPromoted = promotionSpots > 0 && index < promotionSpots
                           const isRelegated = relegationSpots > 0 && index >= standings.length - relegationSpots
 
@@ -1457,7 +1494,7 @@ export const StandingsPage = () => {
                   </div>
 
                   {/* Legenda de Apuramento / Fase Final */}
-                  {((selectedTournament?.rules?.promotion_spots ?? 0) > 0 || selectedTournament?.rules?.format === 'two_phases') && (
+                  {temApuramento && ((selectedTournament?.rules?.promotion_spots ?? 0) > 0 || selectedTournament?.rules?.format === 'two_phases') && (
                     <div className="px-4 py-2 bg-white/[0.03] border-t border-white/6 flex items-center gap-3 text-[10px] text-white/60">
                       <div className="flex items-center gap-1.5">
                         <span className="w-2 h-2 rounded-full bg-csc-verde-texto shrink-0" />
@@ -2255,6 +2292,17 @@ export const StandingsPage = () => {
         onConfirm={handleDeleteMatch}
         onCancel={() => setMatchToDelete(null)}
       />
+
+      {segundaFaseAberta && selectedTournament && (
+        <SegundaFase
+          torneio={selectedTournament}
+          grupos={groups}
+          equipas={teams}
+          jogos={matches}
+          aoFechar={() => setSegundaFaseAberta(false)}
+          aoCriar={() => { setSegundaFaseAberta(false); setFaseEscolhida(null); fetchStandingsData() }}
+        />
+      )}
 
       <UnsavedChangesModal {...guardaJornada.props} />
       <UnsavedChangesModal {...guardaResultado.props} />
