@@ -33,6 +33,7 @@ import { UltimoJogo, type UltimoJogoDaHome } from '../components/home/UltimoJogo
 import { ProvasEmCurso, type ProvaDaHome } from '../components/home/ProvasEmCurso'
 import { Aniversariantes, type AniversarianteDaHome } from '../components/home/Aniversariantes'
 import { calcularClassificacao, janelaDoClube, jogoTerminado } from '../lib/classificacao'
+import { grupoComecou } from '../lib/segundaFase'
 import { isTorneioEliminatoria, obterRotuloEliminatoria } from '../components/clube/torneios'
 import {
   garantirTacaVeteranos2026,
@@ -395,9 +396,14 @@ const Home: React.FC = () => {
             }
           }
 
-          const gruposDaProva = grupos
+          /* Uma fase nova só toma o lugar da anterior no dia do seu primeiro
+             jogo: criada antes, era uma tabela a zeros por cima da que ainda
+             diz alguma coisa. */
+          const todosOsGrupos = grupos
             .filter(gr => gr.tournament_id === t.id)
             .sort((a, b) => (b.phase ?? 1) - (a.phase ?? 1))
+          const comecados = todosOsGrupos.filter(gr => (gr.phase ?? 1) === 1 || grupoComecou(jogosDaProva, gr.id))
+          const gruposDaProva = comecados.length > 0 ? comecados : todosOsGrupos
           /* O grupo que interessa é aquele em que estamos, na fase mais
              adiantada; sem nós na prova, o primeiro que tenha equipas. */
           const grupo =
