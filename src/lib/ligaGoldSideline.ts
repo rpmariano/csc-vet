@@ -136,9 +136,9 @@ const LOCAL_DO_DOCUMENTO: Record<string, string> = { 'Veteranos Sul': 'Sabugo' }
  * Os nossos jogos da Liga Gold na Agenda, cada um ligado à sua jornada.
  * Devolve quantos criou.
  *
- * Nascem publicados e **sem convocatória**: ninguém recebe aviso nem pergunta
- * até a equipa técnica escolher quem vai. Um jogo que já esteja na Agenda —
- * ligado à jornada, ou contra o mesmo adversário no mesmo dia — não se repete,
+ * Nascem publicados e **sem convocatória**: não sai aviso nenhum até a equipa
+ * técnica escolher quem vai. Um jogo que já esteja na Agenda — ligado à
+ * jornada, ou contra o mesmo adversário no mesmo dia ou jornada — não se repete,
  * e um jogo já feito ou adiado para um dia sem hora oficial fica por criar.
  *
  * Uma vez por fase (`eventos_oficiais_criados` é o id do grupo): um evento que
@@ -155,7 +155,7 @@ export const criarEventosLigaGold = async (torneioId: string): Promise<number> =
   const [equipas, jogos, eventos, clube] = await Promise.all([
     supabase.from('tournament_teams').select('id, group_id, opponent_id, opponent:opponents(name, initials, home_field_id)').eq('tournament_id', torneioId),
     supabase.from('tournament_matches').select('id, group_id, matchday, home_team_id, away_team_id, home_score, match_date, event_id').eq('tournament_id', torneioId),
-    supabase.from('events').select('id, opponent_id, tournament_id, date_time').eq('type', 'match').gte('date_time', '2027-01-01T00:00:00Z'),
+    supabase.from('events').select('id, opponent_id, tournament_id, matchday, date_time').eq('type', 'match').gte('date_time', '2027-01-01T00:00:00Z'),
     supabase.from('club_settings').select('home_field_id').eq('id', 1).maybeSingle(),
   ])
   const erro = equipas.error ?? jogos.error ?? eventos.error ?? clube.error
@@ -180,11 +180,12 @@ export const criarEventosLigaGold = async (torneioId: string): Promise<number> =
 
     const dia = (m.match_date as string).slice(0, 10)
     const id = idDoJogo(grupoId, 100 + jogoOficialEntre('Cascais', nome)!.numero)
+    const porLigar = (eventoId: string) => !(jogos.data ?? []).some(x => x.event_id === eventoId)
     const jaNaAgenda = (eventos.data ?? []).find(ev =>
-      ev.id === id || (ev.opponent_id === deles.opponent_id && ev.date_time?.slice(0, 10) === dia))
+      ev.id === id || (ev.opponent_id === deles.opponent_id && (
+        ev.date_time?.slice(0, 10) === dia || (ev.tournament_id === torneioId && ev.matchday === m.matchday && porLigar(ev.id)))))
     if (jaNaAgenda) {
-      const livre = !(jogos.data ?? []).some(x => x.event_id === jaNaAgenda.id)
-      if (livre && jaNaAgenda.tournament_id === torneioId) ligacoes.push({ jogoId: m.id, eventoId: jaNaAgenda.id })
+      if (porLigar(jaNaAgenda.id) && jaNaAgenda.tournament_id === torneioId) ligacoes.push({ jogoId: m.id, eventoId: jaNaAgenda.id })
       continue
     }
 
