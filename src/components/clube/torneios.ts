@@ -66,6 +66,8 @@ export interface TournamentRules {
   segunda_fase_criada?: boolean
   /** O grupo que já recebeu o calendário oficial — não se volta a impor sobre o que a direção mudar. */
   calendario_oficial_aplicado?: string
+  /** O grupo cujos jogos nossos já foram para a Agenda — um evento eliminado não volta. */
+  eventos_oficiais_criados?: string
   /** Número de lugares de descida / taça consolação (opcional). */
   relegation_spots?: number
   min_age?: number

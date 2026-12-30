@@ -39,6 +39,7 @@ import { SlidersHorizontal, Shield, Shirt } from 'lucide-react'
 import { formatClubSigla, formatOpponentSigla } from '../lib/siglas'
 import { compararPorCamisola, convocatoriaFechada, textoConvocatoriaFechada, textoPrazoResposta, formatDataCurta, localDoEvento, CORES_TIPO } from '../lib/eventos'
 import { mensagemDeErro } from '../lib/erros'
+import { criarEventosLigaGold } from '../lib/ligaGoldSideline'
 import { CLASSE_ETIQUETA_CAMPO as ETIQUETA_FILTRO } from '../components/ui/formulario'
 import { formatarCoresEquipamento, BadgeCoresEquipamento } from '../components/clube/equipamentos'
 import { obterEquipamentoEquipaOficial, obterEmblemaEfetivo } from '../lib/sincronizarEquipas'
@@ -327,6 +328,26 @@ const CalendarPage: React.FC = () => {
     return morada ? `${nome} (${morada})` : nome
   }
 
+  /* Os jogos da Liga Gold que ainda não estão na Agenda. As regras da prova vêm
+     com os eventos da primeira fase, por isso saber que não há nada a fazer —
+     o normal — não custa consulta nenhuma. */
+  const ligaGoldTentada = useRef(false)
+  const porLigaGoldNaAgenda = async (lista: Event[]) => {
+    const regras = lista
+      .map(e => e.tournament as { id: string; rules?: { calendario_oficial_aplicado?: string; eventos_oficiais_criados?: string } | null } | null | undefined)
+      .find(t => t?.rules?.calendario_oficial_aplicado && t.rules.eventos_oficiais_criados !== t.rules.calendario_oficial_aplicado)
+    if (!regras || ligaGoldTentada.current) return
+    ligaGoldTentada.current = true
+    try {
+      const criados = await criarEventosLigaGold(regras.id)
+      if (criados === 0) return
+      toast.success(`${criados} ${criados === 1 ? 'jogo da Liga Gold posto' : 'jogos da Liga Gold postos'} na Agenda, por convocar.`)
+      fetchEventsAndData()
+    } catch (err) {
+      toast.error('Não foi possível pôr os jogos da Liga Gold na Agenda: ' + mensagemDeErro(err))
+    }
+  }
+
   const fetchEventsAndData = async () => {
     setLoading(true)
     try {
@@ -365,6 +386,7 @@ const CalendarPage: React.FC = () => {
       } else {
         setEvents([])
       }
+      if (eTreinadorOuAdmin(profile)) porLigaGoldNaAgenda((evRes.data as Event[]) ?? [])
 
       let mergedPlayers: Profile[] = []
       if (profilesRes.data) {

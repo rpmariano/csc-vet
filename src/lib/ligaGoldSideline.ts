@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient'
 import { EQUIPAS_OFICIAIS, correspondeEquipaOficial } from './sincronizarEquipas'
-import { CALENDARIO_LIGA_GOLD, EQUIPAS_LIGA_GOLD, jogoOficialEntre } from './ligaGoldCalendario'
+import { CALENDARIO_LIGA_GOLD, EQUIPAS_LIGA_GOLD, instanteEmLisboa, jogoOficialEntre } from './ligaGoldCalendario'
 
 export interface EquipaComNome {
   id: string
@@ -127,4 +127,99 @@ export const aplicarCalendarioLigaGold = async (torneioId: string): Promise<'apl
     .from('tournaments').update({ rules: { ...atual?.rules, calendario_oficial_aplicado: final.id } }).eq('id', torneioId)
   if (erroMarca) throw erroMarca
   return 'aplicado'
+}
+
+/** Os Veteranos do Sul recebem no Sabugo nesta fase; a ficha deles tem o campo da primeira. */
+const LOCAL_DO_DOCUMENTO: Record<string, string> = { 'Veteranos Sul': 'Sabugo' }
+
+/**
+ * Os nossos jogos da Liga Gold na Agenda, cada um ligado à sua jornada.
+ * Devolve quantos criou.
+ *
+ * Nascem publicados e **sem convocatória**: ninguém recebe aviso nem pergunta
+ * até a equipa técnica escolher quem vai. Um jogo que já esteja na Agenda —
+ * ligado à jornada, ou contra o mesmo adversário no mesmo dia — não se repete,
+ * e um jogo já feito ou adiado para um dia sem hora oficial fica por criar.
+ *
+ * Uma vez por fase (`eventos_oficiais_criados` é o id do grupo): um evento que
+ * a direção elimine não volta. O id de cada um sai do grupo, pela mesma razão
+ * do dos jogos: dois telemóveis ao mesmo tempo não o criam duas vezes.
+ */
+export const criarEventosLigaGold = async (torneioId: string): Promise<number> => {
+  const { data: torneio, error: erroTorneio } = await supabase
+    .from('tournaments').select('rules').eq('id', torneioId).maybeSingle()
+  if (erroTorneio) throw erroTorneio
+  const grupoId: string | undefined = torneio?.rules?.calendario_oficial_aplicado
+  if (!grupoId || torneio?.rules?.eventos_oficiais_criados === grupoId) return 0
+
+  const [equipas, jogos, eventos, clube] = await Promise.all([
+    supabase.from('tournament_teams').select('id, group_id, opponent_id, opponent:opponents(name, initials, home_field_id)').eq('tournament_id', torneioId),
+    supabase.from('tournament_matches').select('id, group_id, matchday, home_team_id, away_team_id, home_score, match_date, event_id').eq('tournament_id', torneioId),
+    supabase.from('events').select('id, opponent_id, tournament_id, date_time').eq('type', 'match').gte('date_time', '2027-01-01T00:00:00Z'),
+    supabase.from('club_settings').select('home_field_id').eq('id', 1).maybeSingle(),
+  ])
+  const erro = equipas.error ?? jogos.error ?? eventos.error ?? clube.error
+  if (erro) throw erro
+
+  type Equipa = EquipaComNome & { group_id: string; opponent?: { name?: string | null; initials?: string | null; home_field_id?: string | null } | null }
+  const doGrupo = ((equipas.data ?? []) as unknown as Equipa[]).filter(e => e.group_id === grupoId)
+  const nossa = doGrupo.find(e => !e.opponent_id)
+  if (!nossa) return 0
+
+  const novos: object[] = []
+  const ligacoes: { jogoId: string; eventoId: string }[] = []
+
+  for (const m of (jogos.data ?? []).filter(x => x.group_id === grupoId)) {
+    const emCasa = m.home_team_id === nossa.id
+    if (!emCasa && m.away_team_id !== nossa.id) continue
+    if (m.event_id || m.home_score !== null) continue
+    const deles = doGrupo.find(e => e.id === (emCasa ? m.away_team_id : m.home_team_id))
+    const nome = nomeOficial(deles)
+    const hora = horaOficial(emCasa ? nossa : deles, emCasa ? deles : nossa, m.match_date)
+    if (!deles || !nome || !hora) continue
+
+    const dia = (m.match_date as string).slice(0, 10)
+    const id = idDoJogo(grupoId, 100 + jogoOficialEntre('Cascais', nome)!.numero)
+    const jaNaAgenda = (eventos.data ?? []).find(ev =>
+      ev.id === id || (ev.opponent_id === deles.opponent_id && ev.date_time?.slice(0, 10) === dia))
+    if (jaNaAgenda) {
+      const livre = !(jogos.data ?? []).some(x => x.event_id === jaNaAgenda.id)
+      if (livre && jaNaAgenda.tournament_id === torneioId) ligacoes.push({ jogoId: m.id, eventoId: jaNaAgenda.id })
+      continue
+    }
+
+    const local = emCasa ? null : LOCAL_DO_DOCUMENTO[nome] ?? null
+    const campo = local ? null : (emCasa ? clube.data?.home_field_id : deles.opponent?.home_field_id) ?? null
+    novos.push({
+      id,
+      title: `Jogo vs ${deles.opponent?.name ?? nome}`,
+      type: 'match',
+      date_time: instanteEmLisboa(dia, hora),
+      field_id: campo,
+      location: campo ? null : local ?? EQUIPAS_OFICIAIS.find(eq => eq.nome === (emCasa ? 'Cascais' : nome))?.campoNome ?? null,
+      is_friendly: false,
+      is_active: true,
+      tournament_id: torneioId,
+      matchday: m.matchday,
+      opponent_id: deles.opponent_id,
+      home_away: emCasa ? 'home' : 'away',
+    })
+    ligacoes.push({ jogoId: m.id, eventoId: id })
+  }
+
+  if (novos.length > 0) {
+    const { error } = await supabase.from('events').upsert(novos, { onConflict: 'id', ignoreDuplicates: true })
+    if (error) throw error
+  }
+  const respostas = await Promise.all(ligacoes.map(l =>
+    supabase.from('tournament_matches').update({ event_id: l.eventoId }).eq('id', l.jogoId).is('event_id', null)))
+  const falhou = respostas.find(r => r.error)
+  if (falhou?.error) throw falhou.error
+
+  const { data: atual, error: erroRegras } = await supabase.from('tournaments').select('rules').eq('id', torneioId).maybeSingle()
+  if (erroRegras) throw erroRegras
+  const { error: erroMarca } = await supabase
+    .from('tournaments').update({ rules: { ...atual?.rules, eventos_oficiais_criados: grupoId } }).eq('id', torneioId)
+  if (erroMarca) throw erroMarca
+  return novos.length
 }

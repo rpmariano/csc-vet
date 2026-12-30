@@ -166,6 +166,7 @@ export const GestaoTorneios: React.FC<PropsDaSeccao> = ({ cabecalho }) => {
       registration_fee: prev.registration_fee,
       segunda_fase_criada: prev.segunda_fase_criada,
       calendario_oficial_aplicado: prev.calendario_oficial_aplicado,
+      eventos_oficiais_criados: prev.eventos_oficiais_criados,
     }))
     toast.success('Regras da Liga Sideline (+35) aplicadas!')
   }

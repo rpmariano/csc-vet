@@ -388,7 +388,7 @@ test('Liga Gold: os jogos já criados recebem a jornada, a visitada e o dia ofic
 test('Liga Gold: a jornada mostra o dia e a hora, e o calendário não se volta a impor', async ({ page }) => {
   await montarSupabaseFalso(page, {
     ...GOLD_CRIADA,
-    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: 'gF' } }],
+    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: 'gF', eventos_oficiais_criados: 'gF' } }],
     tournament_matches: [
       { ...jogo('x1', 'gF', 1, 'f-tor', 'f-csc', null), match_date: '2027-01-10' },
       // Adiado pela direção: o dia é o novo, e a hora oficial já não vale.
@@ -415,4 +415,88 @@ test('Liga Gold: uma fase eliminada e refeita volta a receber o calendário', as
   const mexida = page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('id=eq.x1'))
   await page.goto('/csc-vet/competicao?ver=classificacoes')
   expect((await mexida).postDataJSON()).toMatchObject({ matchday: 1, match_date: '2027-01-10' })
+})
+
+/** O calendário já aplicado, e os nossos jogos ainda por pôr na Agenda. */
+const POR_AGENDAR = (() => {
+  const regras = { ...GOLD_CRIADA.tournaments[0].rules, calendario_oficial_aplicado: 'gF' }
+  const nosso = (id: string, md: number, casa: string, fora: string, dia: string, ev: string | null = null) =>
+    ({ ...jogo(id, 'gF', md, casa, fora, null, ev), match_date: dia })
+  return {
+    ...GOLD_CRIADA,
+    tournaments: [{ ...GOLD_CRIADA.tournaments[0], rules: regras }],
+    opponents: GOLD.opponents.map(o => ({ ...o, home_field_id: `campo-${o.initials}` })),
+    tournament_teams: GOLD_CRIADA.tournament_teams.map(t =>
+      ({ ...t, opponent: t.opponent && { ...t.opponent, home_field_id: `campo-${t.opponent.initials}` } })),
+    tournament_matches: [
+      // O mesmo adversário na primeira fase, já jogado: fica com o seu evento.
+      jogo('g1', 'gB', 1, 'csc', 'tor', [2, 0], 'evGrupos'),
+      nosso('x1', 1, 'f-tor', 'f-csc', '2027-01-10'),
+      nosso('x2', 2, 'f-csc', 'f-cam', '2027-01-31'),
+      // Já está na Agenda, e ligado: não se repete.
+      nosso('x3', 3, 'f-csc', 'f-dsp', '2027-02-21', 'evDsp'),
+      nosso('x4', 4, 'f-vsul', 'f-csc', '2027-03-07'),
+      // Já está na Agenda por ligar: liga-se, não se repete.
+      nosso('x5', 5, 'f-csc', 'f-bcac', '2027-04-04'),
+      // Adiado para um dia sem hora oficial.
+      nosso('x6', 6, 'f-tec', 'f-csc', '2027-04-20'),
+      nosso('x7', 7, 'f-csc', 'f-bpor', '2027-05-16'),
+      // Dos outros: nunca vai para a Agenda.
+      nosso('x8', 1, 'f-cam', 'f-tec', '2027-01-09'),
+    ],
+    events: [
+      { ...evento('evGrupos', GOLD.opponents.find(o => o.initials === 'TOR')!, 1, [2, 0]), tournament: { id: 't1', name: 'Sideline', season: '2026/2027', rules: regras } },
+      { ...evento('evDsp', GOLD.opponents.find(o => o.initials === 'DSP')!, 3, null), date_time: '2027-02-21T18:00:00Z' },
+      { ...evento('evBcac', GOLD.opponents.find(o => o.initials === 'BCAC')!, 5, null), date_time: '2027-04-04T17:00:00Z' },
+    ],
+  }
+})()
+
+for (const [onde, endereco] of [['da Agenda', 'calendar'], ['da prova', 'competicao?ver=classificacoes']]) {
+  test(`Liga Gold: abrir o ecrã ${onde} põe os nossos jogos na Agenda, sem convocar ninguém`, async ({ page }) => {
+    await montarSupabaseFalso(page, POR_AGENDAR)
+    await semCalendarioOficial(page)
+    const convocatorias: string[] = []
+    const ligados: Record<string, string> = {}
+    page.on('request', r => {
+      if (r.method() === 'POST' && r.url().includes('/rest/v1/callups')) convocatorias.push(r.url())
+      const id = r.url().match(/tournament_matches\?id=eq\.(x\d)/)?.[1]
+      if (r.method() === 'PATCH' && id && r.postDataJSON().event_id) ligados[id] = r.postDataJSON().event_id
+    })
+    const pedidos = Promise.all([
+      page.waitForRequest(r => r.method() === 'POST' && r.url().includes('/rest/v1/events')),
+      page.waitForRequest(r => r.method() === 'PATCH' && r.url().includes('/rest/v1/tournaments') && Boolean(r.postDataJSON().rules?.eventos_oficiais_criados)),
+    ])
+    await page.goto(`/csc-vet/${endereco}`)
+    const [criar, marca] = await pedidos
+
+    const comum = { type: 'match', is_active: true, is_friendly: false, tournament_id: 't1' }
+    const novos = criar.postDataJSON()
+    expect(novos).toHaveLength(4)
+    expect(novos[0]).toMatchObject({ ...comum, opponent_id: 'o-tor', matchday: 1, home_away: 'away', date_time: '2027-01-10T18:30:00.000Z', field_id: 'campo-TOR', location: null })
+    expect(novos[1]).toMatchObject({ ...comum, opponent_id: 'o-cam', matchday: 2, home_away: 'home', date_time: '2027-01-31T18:00:00.000Z', field_id: 'f1' })
+    // O documento diz Sabugo; a ficha do adversário tem o campo da primeira fase.
+    expect(novos[2]).toMatchObject({ ...comum, opponent_id: 'o-vsul', matchday: 4, home_away: 'away', field_id: null, location: 'Sabugo' })
+    expect(novos[3]).toMatchObject({ ...comum, opponent_id: 'o-bpor', matchday: 7, home_away: 'home', date_time: '2027-05-16T17:00:00.000Z' })
+    // Dois telemóveis ao mesmo tempo: o mesmo jogo tem o mesmo id.
+    expect(criar.headers()['prefer']).toContain('resolution=ignore-duplicates')
+    expect(marca.postDataJSON().rules).toMatchObject({ eventos_oficiais_criados: 'gF', calendario_oficial_aplicado: 'gF', segunda_fase_criada: true })
+    expect(ligados).toMatchObject({ x1: novos[0].id, x2: novos[1].id, x4: novos[2].id, x5: 'evBcac', x7: novos[3].id })
+    expect(convocatorias).toEqual([])
+    await expect(page.getByText(/4 jogos .* na Agenda, por convocar/)).toBeVisible()
+  })
+}
+
+test('Liga Gold: com os eventos já criados, a Agenda não os volta a pôr', async ({ page }) => {
+  const regras = { ...POR_AGENDAR.tournaments[0].rules, eventos_oficiais_criados: 'gF' }
+  await montarSupabaseFalso(page, {
+    ...POR_AGENDAR,
+    tournaments: [{ ...POR_AGENDAR.tournaments[0], rules: regras }],
+    events: POR_AGENDAR.events.map(e => ({ ...e, tournament: { ...e.tournament, rules: regras } })),
+  })
+  const criados: string[] = []
+  page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/rest/v1/events')) criados.push(r.url()) })
+  await page.goto('/csc-vet/calendar')
+  await expect(page.getByRole('button', { name: /DSP|Private/ }).first()).toBeVisible()
+  expect(criados).toEqual([])
 })
