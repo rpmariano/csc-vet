@@ -136,6 +136,32 @@ test.describe('Alerta de eventos por convocar', () => {
     await expect(faixa(page)).toHaveCount(0)
   })
 
+  const jogoA = (id: string, dias: number, extra = {}) =>
+    ({ ...base, id, title: 'Jogo', type: 'match', date_time: DAQUI_A_DIAS(dias), ...extra })
+
+  test('de vários jogos por convocar, avisa só do próximo', async ({ page }) => {
+    await home(page, { events: [jogoA('j3', 40), jogoA('j1', 10), jogoA('j2', 20)], callups: [] })
+    await expect(faixa(page)).toHaveText(/1 evento sem convocatória.*faltam 10 dias/)
+    await page.goto('/csc-vet/calendar')
+    await expect(page.getByText('Ninguém foi convocado')).toHaveCount(1)
+  })
+
+  test('com o próximo jogo convocado, cala-se sobre os seguintes', async ({ page }) => {
+    await home(page, { events: [jogoA('j1', 10), jogoA('j2', 20)], callups: [convocatoriaMinha('j1')] })
+    await expect(faixa(page)).toHaveCount(0)
+  })
+
+  test('um jogo cancelado ou em rascunho não conta como o próximo, e o convívio avisa na mesma', async ({ page }) => {
+    await home(page, {
+      events: [
+        jogoA('j0', 3, { status: 'cancelado' }), jogoA('jr', 5, { is_active: false }), jogoA('j1', 10), jogoA('j2', 20),
+        { ...base, id: 'cv', title: 'Jantar', type: 'gathering', date_time: DAQUI_A_DIAS(30) },
+      ],
+      callups: [],
+    })
+    await expect(faixa(page)).toHaveText(/2 eventos sem convocatória.*faltam 10 dias/)
+  })
+
   test('não avisa de rascunhos nem de treinos', async ({ page }) => {
     await home(page, {
       events: [

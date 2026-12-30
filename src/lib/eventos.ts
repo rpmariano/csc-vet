@@ -70,6 +70,23 @@ export function localDoEvento(
 }
 
 /**
+ * O próximo jogo: o primeiro publicado que ainda está por jogar.
+ *
+ * É o único jogo de que se avisa que falta a convocatória (decisão de
+ * 2026-12-30), na Home e na Agenda: a época inteira marca-se de uma vez, e um
+ * aviso por cada jogo até maio escondia o que está mesmo em falta.
+ */
+export function idDoProximoJogo(
+  eventos: readonly { id: string; type: string; date_time: string; is_active?: boolean | null; status?: string | null }[],
+  agora = Date.now(),
+): string | null {
+  return eventos
+    .filter(e => e.type === 'match' && e.is_active !== false && e.status !== 'cancelado' && e.status !== 'adiado'
+      && new Date(e.date_time).getTime() >= agora)
+    .sort((a, b) => new Date(a.date_time).getTime() - new Date(b.date_time).getTime())[0]?.id ?? null
+}
+
+/**
  * Um jogo com ficha de jogo lançada (resultado gravado) fica "fechado": os jogadores já
  * não podem responder à convocatória e o evento deixa de poder ser editado ou apagado
  * — a ficha e as estatísticas associadas já dependem daquele estado do evento.

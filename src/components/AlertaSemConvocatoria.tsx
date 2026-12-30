@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { nomeDoEcra } from '../lib/rotas'
 import { TriangleAlert } from 'lucide-react'
+import { idDoProximoJogo } from '../lib/eventos'
 import { supabase } from '../lib/supabaseClient'
 import { triggerHaptic } from '../utils/haptics'
 import { BottomSheet } from './BottomSheet'
@@ -23,20 +24,14 @@ import { Botao, BlocoData } from './ui'
  */
 
 /*
-  Não há janela de dias.
+  **Dos jogos, só o próximo** (`idDoProximoJogo`), esteja a que distância
+  estiver. O calendário de uma prova entra na Agenda todo de uma vez, e um
+  aviso por jogo ficava aceso meses a fio. Se o próximo já tem gente convocada,
+  cala-se, e o seguinte só avisa depois de este se jogar.
 
-  Havia: só entravam os eventos a menos de sete dias, para o aviso não andar
-  a chatear meses antes. Na prática deixava passar precisamente o que se quer
-  apanhar — um jogo marcado com duas semanas de antecedência ficava sem
-  convocatória e sem aviso, e o aviso só chegava quando já faltava pouco.
-
-  E era incoerente: o cartão da Agenda (ecrã 4e) sempre avisou sem janela
-  nenhuma, portanto o mesmo evento aparecia por convocar num ecrã e não no
-  outro.
-
-  Se algum dia isto ficar ruidoso — muitos eventos longínquos criados sem
-  convocatória de propósito — o remédio é o rascunho, que já os deixa de fora,
-  e não uma janela de tempo.
+  Não é uma janela de dias: já houve uma, de sete, e deixava passar um jogo
+  marcado com duas semanas de antecedência até faltar pouco. Os convívios
+  avisam todos, porque são poucos.
 */
 
 export interface EventoEmFalta {
@@ -63,7 +58,7 @@ export function useEventosSemConvocatoria(ativo: boolean): EventoEmFalta[] {
 
       const { data, error } = await supabase
         .from('events')
-        .select('id, title, type, date_time, is_active, opponent:opponents(name, initials)')
+        .select('id, title, type, date_time, is_active, status, opponent:opponents(name, initials)')
         .in('type', ['match', 'gathering'])
         .gte('date_time', agora.toISOString())
         .order('date_time', { ascending: true })
@@ -83,14 +78,17 @@ export function useEventosSemConvocatoria(ativo: boolean): EventoEmFalta[] {
       }
       if (!data) return
 
-      const candidatos = (data as unknown as {
+      const publicados = (data as unknown as {
         id: string
         title: string | null
         type: 'match' | 'gathering'
         date_time: string
         is_active: boolean | null
+        status: string | null
         opponent: { name: string; initials: string | null } | null
       }[]).filter(e => e.is_active !== false)
+      const proximo = idDoProximoJogo(publicados, agora.getTime())
+      const candidatos = publicados.filter(e => e.type !== 'match' || e.id === proximo)
 
       if (candidatos.length === 0) {
         setEventos([])
@@ -238,8 +236,8 @@ export const PersianaSemConvocatoria: React.FC<{
       })}
 
       <p className="text-[10.5px] leading-relaxed text-white/62 bg-white/5 rounded-2xl px-3.5 py-2.5">
-        Os treinos não entram aqui — convocam automaticamente todos os aptos, e os rascunhos
-        também não. O aviso fica enquanto houver eventos por convocar.
+        Dos jogos, só o próximo entra aqui. Os treinos não: convocam automaticamente todos os
+        aptos. Os rascunhos também não.
       </p>
     </div>
   </BottomSheet>

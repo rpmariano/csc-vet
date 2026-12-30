@@ -928,6 +928,10 @@ restrita a `coach`/`admin` via `public.get_user_role()` (`SECURITY DEFINER`). Es
   ou a razão de a convocatória inteira estar fechada. Calado, quem abre um jogo
   não distingue "não fui chamado" de "a app não está a funcionar", e a
   diferença entre as duas é um telefonema ao treinador.
+- **De jogos sem convocatória avisa-se só do próximo** (`idDoProximoJogo`, em
+  `lib/eventos.ts`; decisão de 2026-12-30), na Home e no cartão da Agenda. O
+  calendário de uma prova entra todo de uma vez, e um aviso por jogo ficava
+  aceso até maio. Os convívios avisam todos.
 - **A minha convocatória é a que tem o meu `id`, e mais nada.** A app
   procurava-a também pelo **nome** e pelo **email** do atleta, em seis sítios
   entre a Agenda e os Eventos. É a mesma falha que a identidade por email já
