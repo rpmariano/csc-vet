@@ -55,6 +55,13 @@ export const CALENDARIO_LIGA_GOLD: JogoLigaGold[] = [
   j(28, 'Bola Cacém', 'Veteranos Sul'),
 ]
 
+/**
+ * O instante de um dia e hora de Lisboa, seja qual for o fuso do aparelho. A
+ * hora de verão de 2027 começa a 28 de março, e a prova acaba em maio.
+ */
+export const instanteEmLisboa = (data: string, hora: string): string =>
+  new Date(`${data}T${hora}:00${data >= '2027-03-28' ? '+01:00' : '+00:00'}`).toISOString()
+
 export const EQUIPAS_LIGA_GOLD = [...new Set(CALENDARIO_LIGA_GOLD.flatMap(g => [g.casa, g.fora]))]
 
 /** O jogo oficial entre duas equipas, seja quem for a visitada — jogam uma vez só. */

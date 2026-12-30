@@ -30,7 +30,7 @@ import {
   determinarVencedorKnockout,
 } from '../lib/tacaVeteranos2026'
 import { SegundaFase } from '../components/clube/SegundaFase'
-import { aplicarCalendarioLigaGold, horaOficial } from '../lib/ligaGoldSideline'
+import { aplicarCalendarioLigaGold, criarEventosLigaGold, horaOficial } from '../lib/ligaGoldSideline'
 import { fmtData } from '../lib/datas'
 import { apuradosPorGrupo, garantirSegundaFaseSideline } from '../lib/criarSegundaFase'
 import { garantirSidelineVeteranos2026 } from '../lib/sidelineVeteranos2026'
@@ -783,6 +783,11 @@ export const StandingsPage = () => {
       if (calendario === 'outras-equipas' && !sessionStorage.getItem(chaveAviso)) {
         sessionStorage.setItem(chaveAviso, '1')
         toast.warning('As equipas da segunda fase não são as do calendário oficial da Liga Gold: os jogos ficam sem data.')
+      }
+      const naAgenda = await criarEventosLigaGold(selectedTourId)
+      if (naAgenda > 0) {
+        toast.success(`${naAgenda} ${naAgenda === 1 ? 'jogo do clube posto' : 'jogos do clube postos'} na Agenda, por convocar.`)
+        if (!criada && calendario !== 'aplicado') fetchStandingsData()
       }
       if (!criada && calendario !== 'aplicado') return
       toast.success(criada

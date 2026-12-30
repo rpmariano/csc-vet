@@ -685,7 +685,9 @@ restrita a `coach`/`admin` via `public.get_user_role()` (`SECURITY DEFINER`). Es
   os pares com resultado. O calendário (`lib/ligaGoldCalendario.ts`) põe-se nos
   jogos uma vez (`calendario_oficial_aplicado`), sem apagar jogos nem
   resultados. **A hora não está na base:** a dos nossos é a do evento, a dos
-  outros a do calendário, enquanto o dia for o oficial. A criação, uma vez só: a marca `segunda_fase_criada` nas regras é posta num
+  outros a do calendário, enquanto o dia for o oficial. **Os nossos jogos vão
+  para a Agenda** (`criarEventosLigaGold`, uma vez por fase, ao abrir a prova ou
+  a Agenda): publicados e sem convocatória, por isso sem aviso a ninguém. A criação, uma vez só: a marca `segunda_fase_criada` nas regras é posta num
   UPDATE condicional antes de criar. Sem apurados certos fica o botão. **A Home
   só muda de fase no dia do primeiro jogo** (`grupoComecou`).
   `segunda-fase.spec.ts` cobre-o.

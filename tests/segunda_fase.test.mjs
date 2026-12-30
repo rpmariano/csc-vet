@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { CALENDARIO_LIGA_GOLD, EQUIPAS_LIGA_GOLD } from '../src/lib/ligaGoldCalendario.ts'
+import { CALENDARIO_LIGA_GOLD, EQUIPAS_LIGA_GOLD, instanteEmLisboa } from '../src/lib/ligaGoldCalendario.ts'
 import { calendarioTodosContraTodos, grupoComecou, jogosEmFalta } from '../src/lib/segundaFase.ts'
 
 const par = g => [g.home, g.away].sort().join('-')
@@ -64,5 +64,14 @@ test('Liga Gold: 8 equipas todas contra todas, em 7 jornadas de 4 jogos', () => 
   assert.deepEqual(CALENDARIO_LIGA_GOLD.filter(g => !g.data || !g.hora).map(g => g.numero), [4, 16, 24, 28])
   for (const g of CALENDARIO_LIGA_GOLD.filter(x => x.data)) {
     assert.ok([0, 5, 6].includes(new Date(`${g.data}T12:00:00Z`).getUTCDay()), `jogo ${g.numero}`)
+  }
+})
+
+test('Liga Gold: a hora do evento é a de Lisboa, no inverno e no verão', () => {
+  assert.equal(instanteEmLisboa('2027-01-10', '18:30'), '2027-01-10T18:30:00.000Z')
+  assert.equal(instanteEmLisboa('2027-04-04', '18:00'), '2027-04-04T17:00:00.000Z')
+  for (const g of CALENDARIO_LIGA_GOLD.filter(x => x.data)) {
+    const hora = new Date(instanteEmLisboa(g.data, g.hora)).toLocaleTimeString('pt-PT', { timeZone: 'Europe/Lisbon', hour: '2-digit', minute: '2-digit' })
+    assert.equal(hora, g.hora, `jogo ${g.numero}`)
   }
 })
