@@ -436,7 +436,7 @@ const POR_AGENDAR = (() => {
       // Já está na Agenda, e ligado: não se repete.
       nosso('x3', 3, 'f-csc', 'f-dsp', '2027-02-21', 'evDsp'),
       nosso('x4', 4, 'f-vsul', 'f-csc', '2027-03-07'),
-      // Já está na Agenda por ligar: liga-se, não se repete.
+      // Já está na Agenda por ligar, marcado à mão para outro dia: liga-se, não se repete.
       nosso('x5', 5, 'f-csc', 'f-bcac', '2027-04-04'),
       // Adiado para um dia sem hora oficial.
       nosso('x6', 6, 'f-tec', 'f-csc', '2027-04-20'),
@@ -447,7 +447,7 @@ const POR_AGENDAR = (() => {
     events: [
       { ...evento('evGrupos', GOLD.opponents.find(o => o.initials === 'TOR')!, 1, [2, 0]), tournament: { id: 't1', name: 'Sideline', season: '2026/2027', rules: regras } },
       { ...evento('evDsp', GOLD.opponents.find(o => o.initials === 'DSP')!, 3, null), date_time: '2027-02-21T18:00:00Z' },
-      { ...evento('evBcac', GOLD.opponents.find(o => o.initials === 'BCAC')!, 5, null), date_time: '2027-04-04T17:00:00Z' },
+      { ...evento('evBcac', GOLD.opponents.find(o => o.initials === 'BCAC')!, 5, null), date_time: '2027-04-11T17:00:00Z' },
     ],
   }
 })()
