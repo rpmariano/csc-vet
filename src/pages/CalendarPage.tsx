@@ -37,7 +37,7 @@ import { BottomSheet } from '../components/BottomSheet'
 import { CabecalhoEcra, Pastilha, Botao, EtiquetaSeccao, ACarregar, EstadoVazio } from '../components/ui'
 import { SlidersHorizontal, Shield, Shirt } from 'lucide-react'
 import { formatClubSigla, formatOpponentSigla } from '../lib/siglas'
-import { compararPorCamisola, convocatoriaFechada, textoConvocatoriaFechada, textoPrazoResposta, formatDataCurta, localDoEvento, CORES_TIPO } from '../lib/eventos'
+import { compararPorCamisola, convocatoriaFechada, textoConvocatoriaFechada, textoPrazoResposta, formatDataCurta, idDoProximoJogo, localDoEvento, CORES_TIPO } from '../lib/eventos'
 import { mensagemDeErro } from '../lib/erros'
 import { criarEventosLigaGold } from '../lib/ligaGoldSideline'
 import { CLASSE_ETIQUETA_CAMPO as ETIQUETA_FILTRO } from '../components/ui/formulario'
@@ -832,6 +832,8 @@ const CalendarPage: React.FC = () => {
     return true
   })
 
+  const proximoJogoId = idDoProximoJogo(events)
+
   /** Já sem os que ficaram para trás (ou só com esses): é a lista do fundo. */
   const filteredEvents = eventosDoCalendario.filter(e => {
     if (statusFilter !== 'upcoming' && statusFilter !== 'past') return true
@@ -1341,9 +1343,10 @@ const CalendarPage: React.FC = () => {
             )
           })()}
 
-          {/* Destaque para treinadores/direção quando o evento não tem convocatória */}
+          {/* Destaque para treinadores/direção quando o evento não tem convocatória.
+              Dos jogos publicados, só o próximo — como no alerta da Home. */}
           {isCoachOrAdmin &&
-            (event.type === 'match' || event.type === 'gathering') &&
+            (event.type === 'gathering' || (event.type === 'match' && (event.is_active === false || event.id === proximoJogoId))) &&
             new Date(event.date_time).getTime() >= Date.now() &&
             callups.length === 0 && (
               <div
