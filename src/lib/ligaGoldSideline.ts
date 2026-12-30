@@ -180,12 +180,12 @@ export const criarEventosLigaGold = async (torneioId: string): Promise<number> =
 
     const dia = (m.match_date as string).slice(0, 10)
     const id = idDoJogo(grupoId, 100 + jogoOficialEntre('Cascais', nome)!.numero)
+    const porLigar = (eventoId: string) => !(jogos.data ?? []).some(x => x.event_id === eventoId)
     const jaNaAgenda = (eventos.data ?? []).find(ev =>
       ev.id === id || (ev.opponent_id === deles.opponent_id && (
-        ev.date_time?.slice(0, 10) === dia || (ev.tournament_id === torneioId && ev.matchday === m.matchday))))
+        ev.date_time?.slice(0, 10) === dia || (ev.tournament_id === torneioId && ev.matchday === m.matchday && porLigar(ev.id)))))
     if (jaNaAgenda) {
-      const livre = !(jogos.data ?? []).some(x => x.event_id === jaNaAgenda.id)
-      if (livre && jaNaAgenda.tournament_id === torneioId) ligacoes.push({ jogoId: m.id, eventoId: jaNaAgenda.id })
+      if (porLigar(jaNaAgenda.id) && jaNaAgenda.tournament_id === torneioId) ligacoes.push({ jogoId: m.id, eventoId: jaNaAgenda.id })
       continue
     }
 
