@@ -832,9 +832,9 @@ const CalendarPage: React.FC = () => {
     return true
   })
 
-  /** Já sem os que ficaram para trás (ou só com esses): é a lista do fundo. */
   const proximoJogoId = idDoProximoJogo(events)
 
+  /** Já sem os que ficaram para trás (ou só com esses): é a lista do fundo. */
   const filteredEvents = eventosDoCalendario.filter(e => {
     if (statusFilter !== 'upcoming' && statusFilter !== 'past') return true
     const passou = new Date(e.date_time).getTime() < Date.now()
